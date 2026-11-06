@@ -117,6 +117,7 @@ const COLOR_AUTO = '#e8eef9';    // 自動で計算・表示されるセル
 
 /** 列の文字（'A', 'AD' など）を 0 始まりの番号にする */
 function colIndex(letter) {
+  if (!letter) return -1;
   let n = 0;
   for (const ch of letter) n = n * 26 + (ch.charCodeAt(0) - 64);
   return n - 1;
@@ -604,7 +605,7 @@ function loadAnalysis(url, layout, opts) {
     issues.push(...checkFormulaColumns(layout.analysisSheet, a.values, a.formulas, rows, layout.formulaCheckCols));
     issues.push(...findErrorCells(layout.analysisSheet, a.values, rows[0], rows[rows.length - 1] + 3));
     issues.push(...checkDays(parsed.days, purchaseByDate, layout, opts));
-    if (opts && parsed.days.length) {
+    if (opts && layout.cols.cashDiff && parsed.days.length) {
       const first = parsed.days[0];
       const f = (a.formulas[first.row - 1] || [])[colIndex(layout.cols.cashDiff)];
       issues.push(...checkMonthStartCash(first, f, opts.prevLastRegister, layout));

@@ -68,3 +68,11 @@ eq(g.period.purchase, 210691, '川田：仕入（小口除く）');
 console.log('川田の確認事項:'); s.issues.forEach((x) => console.log(`  - [${x.cell}] ${x.msg}`));
 
 console.log(`OK: ${pass}件のテストに合格しました`);
+
+// loadAnalysis と同じ流れ：現金管理の列がない店舗で、月初の現金差異チェックがエラーにならないこと
+for (const name of ['駄目な隣人', '鰻川田']) {
+  const { layout } = G.findLayout(name);
+  eq(G.colIndex(layout.cols.cashDiff), -1, `${name}：現金差異の列なし`);
+  eq(G.checkMonthStartCash({ key: '2026-11-01', row: 5, register: 1, cashDiff: 5 }, '', 100, layout).length, 0, `${name}：月初チェックは行わない`);
+}
+console.log(`OK: 現金列なしの店舗（合計 ${pass}件）`);
