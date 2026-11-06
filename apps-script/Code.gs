@@ -258,10 +258,28 @@ function colLetter(ci) {
   return s;
 }
 
-/** 営業分析表の日別データと仕入シートを突き合わせて、入力ミスを探す */
-function checkDays(days, purchaseByDate, layout) {
+/**
+ * 月初の現金差異の式に入っている「前月末のレジ現金」が、先月の営業分析表の最終日のレジ現金と合っているか確かめる。
+ * firstDay：今月1日のデータ、firstFormula：その日の現金差異の式、prevLastRegister：先月最終日のレジ現金
+ */
+function checkMonthStartCash(firstDay, firstFormula, prevLastRegister, layout) {
+  if (!firstDay || !isNumber(prevLastRegister) || !isNumber(firstDay.register)) return [];
+  const expected = firstDay.register - (prevLastRegister + num(firstDay.cashSales)) + num(firstDay.deposit);
+  if (!isNumber(firstDay.cashDiff) || Math.abs(firstDay.cashDiff - expected) < 1) return [];
+  const m = /\(\s*(-?[\d.]+)\s*\+/.exec(String(firstFormula || ''));
+  const used = m ? `${round0(Number(m[1]))}円` : '別の数字';
+  const label = firstDay.key.slice(5).replace('-', '/');
+  return [{
+    sheet: '営業分析表', cell: `${layout.cols.cashDiff}${firstDay.row}`,
+    msg: `${label}：現金差異の式で使っている前月末のレジ現金が${used}ですが、先月の営業分析表の最終日のレジ現金は${round0(prevLastRegister)}円です。式の数字を${prevLastRegister}に直すと、現金差異は${signed(expected)}円になります。`,
+  }];
+}
+
+/** 営業分析表の日別データと仕入シートを突き合わせて、入力ミスを探す。opts.prevLastRegister：先月最終日のレジ現金（分かる場合） */
+function checkDays(days, purchaseByDate, layout, opts) {
   const issues = [];
   const c = layout.cols;
+  const prevLast = opts && isNumber(opts.prevLastRegister) ? opts.prevLastRegister : null;
   days.forEach((d, i) => {
     const label = d.key.slice(5).replace('-', '/');
     // 売上 ＝ ランチ ＋ ディナー
@@ -280,8 +298,11 @@ function checkDays(days, purchaseByDate, layout) {
     }
     // 現金差異：レジ現金 −（前日レジ現金 ＋ 現金売上）＋ 入金
     let diff = null;
-    if (i === 0) diff = isNumber(d.cashDiff) ? d.cashDiff : null;
-    else if (isNumber(d.register) && isNumber(days[i - 1].register)) {
+    if (i === 0) {
+      // 先月末のレジ現金が分かるときは、それで計算し直す（式の数字の更新忘れは checkMonthStartCash で知らせる）
+      if (prevLast !== null && isNumber(d.register)) diff = d.register - (prevLast + num(d.cashSales)) + num(d.deposit);
+      else diff = isNumber(d.cashDiff) ? d.cashDiff : null;
+    } else if (isNumber(d.register) && isNumber(days[i - 1].register)) {
       diff = d.register - (days[i - 1].register + num(d.cashSales)) + num(d.deposit);
     }
     if (diff !== null && Math.abs(diff) >= 1) {
@@ -496,8 +517,11 @@ function sheetData(ss, name) {
   return { values: range.getValues(), formulas: range.getFormulas() };
 }
 
-/** 営業分析表のファイルを読み、日別データ・仕入・チェック結果をまとめて返す */
-function loadAnalysis(url, layout) {
+/**
+ * 営業分析表のファイルを読み、日別データ・仕入・チェック結果をまとめて返す。
+ * opts.prevLastRegister：先月最終日のレジ現金（月初の現金差異のチェックに使う）
+ */
+function loadAnalysis(url, layout, opts) {
   return withSpreadsheet(url, (ss, fileName) => {
     const a = sheetData(ss, layout.analysisSheet);
     if (!a) throw new Error(`「${fileName}」に「${layout.analysisSheet}」シートがありません。`);
@@ -517,7 +541,12 @@ function loadAnalysis(url, layout) {
     const rows = parsed.days.map((d) => d.row);
     issues.push(...checkFormulaColumns(layout.analysisSheet, a.values, a.formulas, rows, layout.formulaCheckCols));
     issues.push(...findErrorCells(layout.analysisSheet, a.values, rows[0], rows[rows.length - 1] + 3));
-    issues.push(...checkDays(parsed.days, purchaseByDate, layout));
+    issues.push(...checkDays(parsed.days, purchaseByDate, layout, opts));
+    if (opts && parsed.days.length) {
+      const first = parsed.days[0];
+      const f = (a.formulas[first.row - 1] || [])[colIndex(layout.cols.cashDiff)];
+      issues.push(...checkMonthStartCash(first, f, opts.prevLastRegister, layout));
+    }
 
     const sum = sheetData(ss, layout.purchaseSummarySheet);
     if (sum) {
@@ -560,7 +589,12 @@ function runAggregate() {
     if (!(start instanceof Date) || !(end instanceof Date)) throw new Error('報告期間が分かりません。「実行」シートに開始日と終了日を入れてください。');
     const sKey = dateKey(start), eKey = dateKey(end);
 
-    const an = loadAnalysis(st.analysisUrl, layout);
+    // 先月の営業分析表（あれば）：月初の現金差異のチェックと、1週目の先月の数字に使う。先月分の入力チェックは表示しない
+    const prev = st.prevAnalysisUrl ? loadAnalysis(st.prevAnalysisUrl, layout) : null;
+    const prevLastDay = prev && prev.days.length ? prev.days[prev.days.length - 1] : null;
+    const prevLastRegister = prevLastDay && isNumber(prevLastDay.register) ? prevLastDay.register : null;
+
+    const an = loadAnalysis(st.analysisUrl, layout, { prevLastRegister });
     const periodMsgs = validatePeriod(sKey, eKey, an.days);
     if (periodMsgs.length) throw new Error(periodMsgs.join('\n'));
 
@@ -573,14 +607,11 @@ function runAggregate() {
       items = items.concat(HQ_ITEMS_WEEK1);
       Object.assign(values, monthFigures(an.days));
       if (values.prevYearMonthSales === null) notes.push('前年同月売上：営業分析表の前年売上（D列）が空欄のため、書き込みません。');
-      if (st.prevAnalysisUrl) {
-        const prev = loadAnalysis(st.prevAnalysisUrl, layout);
+      if (prev) {
         const invEnd = prev.inventory ? prev.inventory.total : null;
         const pm = prevMonthFigures(prev.days, prev.purchaseByDate, prev.prevInventory, invEnd);
         Object.assign(values, pm);
         notes.push(`先月の実際原価率：（月初棚卸 ${round0(num(pm.detail.prevInventoryStart))} ＋ 仕入 ${round0(pm.detail.purchase)} − 月末棚卸 ${round0(num(invEnd))}）÷ 売上 ${round0(pm.detail.sales)}。月末棚卸は単価×個数で計算し直した値です。`);
-        if (prev.issues.length) notes.push(`先月の営業分析表にも確認事項が${prev.issues.length}件あります（チェック結果シートの「先月」）。`);
-        an.issues.push(...prev.issues.map((x) => Object.assign({}, x, { sheet: `先月・${x.sheet}` })));
       } else {
         notes.push('先月の営業分析表のリンクがないため、先月の実際原価率・先月客単価は書き込みません。');
       }
@@ -708,7 +739,7 @@ function writeCheckSheet(issues) {
 if (typeof module !== 'undefined') {
   module.exports = {
     colIndex, parseA1, parseAnalysis, parsePurchaseSheet, parseInventory, normalizeFormula,
-    checkFormulaColumns, findErrorCells, checkDays, aggregate, monthFigures, prevMonthFigures,
+    checkFormulaColumns, findErrorCells, checkDays, checkMonthStartCash, aggregate, monthFigures, prevMonthFigures,
     validatePeriod, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
   };
 }

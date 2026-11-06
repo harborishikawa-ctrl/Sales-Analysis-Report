@@ -112,3 +112,16 @@ eq(JSON.stringify(zMismatch), JSON.stringify(['Z5', 'Z11', 'Z27', 'Z28']), '仕�
 
 console.log(`OK: ${pass}件のテストに合格しました（確認事項 ${issues.length}件を検出）`);
 issues.forEach((x) => console.log(`  - [${x.sheet} ${x.cell}] ${x.msg}`));
+
+// 月初の現金差異：前月末のレジ現金の更新忘れを検出できるか
+// 10月の式は 326926 を使っている。先月末が 326,926 なら問題なし、別の金額なら知らせる
+const first = parsed.days[0];
+const firstFormula = a.formulas[first.row - 1][G.colIndex(layout.cols.cashDiff)];
+eq(G.checkMonthStartCash(first, firstFormula, 326926, layout).length, 0, '月初：正しい前月末なら知らせない');
+const ms = G.checkMonthStartCash(first, firstFormula, 143111, layout);
+eq(ms.length, 1, '月初：前月末が違えば知らせる');
+eq(ms[0].msg.includes('326,926円') && ms[0].msg.includes('143,111円'), true, '月初：使っている数字と正しい数字を表示');
+// 前月末が分かるとき、1日の差異は計算し直す（326,926 なら差異0 → 大きな差異は出ない）
+const withPrev = G.checkDays(parsed.days, purchaseByDate, layout, { prevLastRegister: 326926 });
+eq(withPrev.some((x) => x.cell === 'AG5'), false, '月初：正しい前月末なら1日の差異は出ない');
+console.log(`OK: 月初の現金差異チェック（合計 ${pass}件）`);
