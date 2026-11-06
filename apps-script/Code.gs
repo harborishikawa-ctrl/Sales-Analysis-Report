@@ -31,7 +31,56 @@ const STORE_LAYOUTS = {
     purchaseSummaryCheckCols: ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'],
     inventorySheet: '棚卸',
   },
+
+  // 売上は税込で入力（日計(税抜)＝税込合計÷1.1）。本部の報告書には税抜で入れ、テイクアウト・テイクその他はディナーに含める。
+  // 現金管理の列はない。
+  '駄目な隣人': {
+    analysisSheet: '営業分析表',
+    cols: {
+      date: 'A', prevYear: 'D', budget: 'F', takeOther: 'I', lunch: 'J', dinner: 'K', takeout: 'L', sales: 'N',
+      lunchCust: 'Q', dinnerCust: 'R', hours: 'W', labor: 'X', purchase: 'AB',
+    },
+    lunchParts: ['lunch'],
+    dinnerParts: ['dinner', 'takeout', 'takeOther'],
+    taxDivisor: 1.1,
+    headerChecks: { J4: 'ランチ', K4: 'ディナー', L4: 'テイクアウト', N4: '日計(税抜)', Q4: 'ランチ日計', R4: 'ディナー日計' },
+    prevInventoryCell: 'AC2', prevInventoryLabel: { cell: 'AB2', text: '前月棚卸' },
+    formulaCheckCols: ['E', 'G', 'H', 'M', 'N', 'O', 'P', 'S', 'T', 'U', 'Y', 'Z', 'AB', 'AC', 'AD', 'AG', 'AH', 'AI'],
+    purchaseSheets: ['FOOD', 'DRINK', '消耗品'],
+    purchaseSummarySheet: '仕入管理表',
+    purchaseSummaryCheckCols: ['C', 'D', 'E', 'F', 'H', 'J', 'K'],
+    inventorySheet: '棚卸',
+  },
+
+  // 列の位置は四郎吉と同じ（売上は税抜）。現金管理の列はない。
+  '鰻川田': {
+    analysisSheet: '営業分析表',
+    cols: {
+      date: 'A', prevYear: 'D', budget: 'F', lunch: 'J', dinner: 'K', sales: 'L',
+      lunchCust: 'O', dinnerCust: 'P', hours: 'U', labor: 'V', purchase: 'Z',
+    },
+    headerChecks: { J4: 'ランチ', K4: 'ディナー', L4: '日計(税抜)', O4: 'ランチ日計', P4: 'ディナー日計' },
+    prevInventoryCell: 'AA2', prevInventoryLabel: { cell: 'Z2', text: '前月棚卸' },
+    formulaCheckCols: ['E', 'G', 'H', 'L', 'M', 'N', 'Q', 'R', 'S', 'W', 'X', 'Z', 'AA', 'AB', 'AE', 'AF', 'AG'],
+    purchaseSheets: ['FOOD', 'DRINK', '消耗品'],
+    purchaseSummarySheet: '仕入管理表',
+    purchaseSummaryCheckCols: ['C', 'D', 'E', 'F', 'H', 'J', 'K'],
+    inventorySheet: '棚卸',
+  },
 };
+
+/** 店舗名（空白の有無は問わない）から設定を探す */
+function findLayout(storeName) {
+  const key = Object.keys(STORE_LAYOUTS).find((k) => normText(k) === normText(storeName));
+  return key ? { key, layout: STORE_LAYOUTS[key] } : null;
+}
+
+/** ランチ・ディナーの税抜金額（店舗の設定に合わせて合算・税抜換算する） */
+function mealSales(day, layout, which) {
+  const parts = (which === 'lunch' ? layout.lunchParts : layout.dinnerParts) || [which];
+  const s = parts.reduce((a, p) => a + num(day[p]), 0);
+  return s / (layout.taxDivisor || 1);
+}
 
 // 本部の報告書に書き込む欄（全週共通）。label は欄の見出しで、書き込む前に照合する。
 const HQ_ITEMS_ALL_WEEKS = [
@@ -121,14 +170,10 @@ function parseAnalysis(values, formulas, layout, dateKey) {
     const d = values[r][c.date];
     if (!(d instanceof Date)) continue;
     const row = values[r];
-    days.push({
-      key: dateKey(d), row: r + 1,
-      prevYear: row[c.prevYear], budget: row[c.budget], lunch: row[c.lunch], dinner: row[c.dinner],
-      sales: row[c.sales], lunchCust: row[c.lunchCust], dinnerCust: row[c.dinnerCust],
-      hours: row[c.hours], labor: row[c.labor], purchaseZ: row[c.purchase],
-      cashSales: row[c.cashSales], register: row[c.register], deposit: row[c.deposit],
-      cashDiff: row[c.cashDiff], reason: row[c.reason],
-    });
+    const day = { key: dateKey(d), row: r + 1 };
+    for (const k of Object.keys(c)) if (k !== 'date') day[k] = row[c[k]];
+    day.purchaseZ = day.purchase;
+    days.push(day);
   }
   const label = cellAt(values, layout.prevInventoryLabel.cell);
   const prevInventory = normText(label) === normText(layout.prevInventoryLabel.text)
@@ -138,25 +183,36 @@ function parseAnalysis(values, formulas, layout, dateKey) {
 
 /**
  * FOOD・DRINK・消耗品シートから、日別の仕入合計を出す。
- * 5行目の見出しに「原価」がある列の手前までを仕入先の列とみなす（C列から）。
+ * 5行目（なければ6行目）の見出しに「原価」がある列の手前までを仕入先の列とみなす（C列から）。
+ * 「原価（小口抜き）」に合わせて、6行目の取引先名に「小口」を含む列は除く。
  */
 function parsePurchaseSheet(values, dateKey) {
-  const header = values[4] || [];
   let costCol = -1;
-  for (let i = 2; i < header.length; i++) {
-    if (String(header[i] || '').indexOf('原価') >= 0) { costCol = i; break; }
+  for (const hr of [4, 5]) {
+    const header = values[hr] || [];
+    for (let i = 2; i < header.length; i++) {
+      if (String(header[i] || '').indexOf('原価') >= 0) { costCol = i; break; }
+    }
+    if (costCol >= 0) break;
   }
-  if (costCol < 0) return { error: '5行目に「原価」の見出しが見つかりません。' };
+  if (costCol < 0) return { error: '5行目・6行目に「原価」の見出しが見つかりません。' };
+  const cols = [];
   const suppliers = [];
-  for (let i = 2; i < costCol; i++) suppliers.push(normText((values[5] || [])[i]) || `(${i + 1}列目)`);
+  const excluded = [];
+  for (let i = 2; i < costCol; i++) {
+    const name = normText((values[5] || [])[i]);
+    if (name.indexOf('小口') >= 0) { excluded.push(name); continue; }
+    cols.push(i);
+    suppliers.push(name || `(${i + 1}列目)`);
+  }
   const byDate = {};
   for (const row of values) {
     if (!(row[0] instanceof Date)) continue;
     let s = 0;
-    for (let i = 2; i < costCol; i++) s += num(row[i]);
+    for (const i of cols) s += num(row[i]);
     byDate[dateKey(row[0])] = (byDate[dateKey(row[0])] || 0) + s;
   }
-  return { byDate, suppliers };
+  return { byDate, suppliers, excluded };
 }
 
 /** 棚卸シート：単価×個数で合計を出し直し、シート上の合計とずれていないか確認する */
@@ -263,7 +319,7 @@ function colLetter(ci) {
  * firstDay：今月1日のデータ、firstFormula：その日の現金差異の式、prevLastRegister：先月最終日のレジ現金
  */
 function checkMonthStartCash(firstDay, firstFormula, prevLastRegister, layout) {
-  if (!firstDay || !isNumber(prevLastRegister) || !isNumber(firstDay.register)) return [];
+  if (!layout.cols.cashDiff || !firstDay || !isNumber(prevLastRegister) || !isNumber(firstDay.register)) return [];
   const expected = firstDay.register - (prevLastRegister + num(firstDay.cashSales)) + num(firstDay.deposit);
   if (!isNumber(firstDay.cashDiff) || Math.abs(firstDay.cashDiff - expected) < 1) return [];
   const m = /\(\s*(-?[\d.]+)\s*\+/.exec(String(firstFormula || ''));
@@ -282,9 +338,10 @@ function checkDays(days, purchaseByDate, layout, opts) {
   const prevLast = opts && isNumber(opts.prevLastRegister) ? opts.prevLastRegister : null;
   days.forEach((d, i) => {
     const label = d.key.slice(5).replace('-', '/');
-    // 売上 ＝ ランチ ＋ ディナー
-    if (isNumber(d.sales) && Math.abs(d.sales - (num(d.lunch) + num(d.dinner))) >= 1) {
-      issues.push({ sheet: '営業分析表', cell: `${c.sales}${d.row}`, msg: `${label}：売上${round0(d.sales)}円が、ランチ＋ディナー${round0(num(d.lunch) + num(d.dinner))}円と合いません。` });
+    // 売上（税抜）＝ ランチ ＋ ディナー（＋テイクアウトなど）を税抜にしたもの
+    const parts = mealSales(d, layout, 'lunch') + mealSales(d, layout, 'dinner');
+    if (isNumber(d.sales) && Math.abs(d.sales - parts) >= 1) {
+      issues.push({ sheet: '営業分析表', cell: `${c.sales}${d.row}`, msg: `${label}：売上${round0(d.sales)}円が、ランチ・ディナーなどの合計${round0(parts)}円（税抜）と合いません。` });
     }
     // 人件費の入力漏れ
     if (num(d.sales) > 0 && !isNumber(d.labor)) {
@@ -296,7 +353,8 @@ function checkDays(days, purchaseByDate, layout, opts) {
     if (Math.abs(z - actual) >= 1) {
       issues.push({ sheet: '営業分析表', cell: `${c.purchase}${d.row}`, msg: `${label}：仕入が${round0(z)}円ですが、FOOD・DRINK・消耗品シートの合計は${round0(actual)}円です（差 ${signed(z - actual)}円）。このツールはシートの合計を使います。` });
     }
-    // 現金差異：レジ現金 −（前日レジ現金 ＋ 現金売上）＋ 入金
+    // 現金差異：レジ現金 −（前日レジ現金 ＋ 現金売上）＋ 入金（現金管理の列がある店舗だけ）
+    if (!c.cashDiff) return;
     let diff = null;
     if (i === 0) {
       // 先月末のレジ現金が分かるときは、それで計算し直す（式の数字の更新忘れは checkMonthStartCash で知らせる）
@@ -320,8 +378,9 @@ function checkDays(days, purchaseByDate, layout, opts) {
   return issues;
 }
 
-/** 期間と累計を集計する。start/end は 'yyyy-MM-dd' */
-function aggregate(days, purchaseByDate, start, end) {
+/** 期間と累計を集計する。start/end は 'yyyy-MM-dd'。layout はランチ・ディナーの税抜換算に使う */
+function aggregate(days, purchaseByDate, start, end, layout) {
+  const lay = layout || {};
   const monthStart = start.slice(0, 8) + '01';
   const sum = (from, to) => {
     const t = { budget: 0, sales: 0, labor: 0, purchase: 0, lunch: 0, dinner: 0, lunchCust: 0, dinnerCust: 0, days: 0 };
@@ -330,7 +389,7 @@ function aggregate(days, purchaseByDate, start, end) {
       t.days++;
       t.budget += num(d.budget); t.sales += num(d.sales); t.labor += num(d.labor);
       t.purchase += purchaseByDate[d.key] || 0;
-      t.lunch += num(d.lunch); t.dinner += num(d.dinner);
+      t.lunch += mealSales(d, lay, 'lunch'); t.dinner += mealSales(d, lay, 'dinner');
       t.lunchCust += num(d.lunchCust); t.dinnerCust += num(d.dinnerCust);
     });
     return t;
@@ -341,10 +400,10 @@ function aggregate(days, purchaseByDate, start, end) {
   return {
     period: p, cumulative: cum,
     values: {
-      periodBudget: p.budget, periodSales: p.sales,
+      periodBudget: Math.round(p.budget), periodSales: Math.round(p.sales),
       periodPurchaseRate: rate(p.purchase, p.sales), periodLaborRate: rate(p.labor, p.sales),
       cumPurchaseRate: rate(cum.purchase, cum.sales), cumLaborRate: rate(cum.labor, cum.sales),
-      lunchSales: p.lunch, lunchCust: p.lunchCust, dinnerSales: p.dinner, dinnerCust: p.dinnerCust,
+      lunchSales: Math.round(p.lunch), lunchCust: p.lunchCust, dinnerSales: Math.round(p.dinner), dinnerCust: p.dinnerCust,
     },
   };
 }
@@ -357,9 +416,10 @@ function monthFigures(days) {
 }
 
 /** 1週目用：先月の実際原価率と客単価（先月の営業分析表から） */
-function prevMonthFigures(prevDays, prevPurchaseByDate, prevInventoryStart, inventoryEndTotal) {
+function prevMonthFigures(prevDays, prevPurchaseByDate, prevInventoryStart, inventoryEndTotal, layout) {
+  const lay = layout || {};
   const t = prevDays.reduce((a, d) => {
-    a.sales += num(d.sales); a.lunch += num(d.lunch); a.dinner += num(d.dinner);
+    a.sales += num(d.sales); a.lunch += mealSales(d, lay, 'lunch'); a.dinner += mealSales(d, lay, 'dinner');
     a.lc += num(d.lunchCust); a.dc += num(d.dinnerCust); a.purchase += prevPurchaseByDate[d.key] || 0;
     return a;
   }, { sales: 0, lunch: 0, dinner: 0, lc: 0, dc: 0, purchase: 0 });
@@ -481,7 +541,9 @@ function readSettings() {
     start: r.getRange('B4').getValue(),
     end: r.getRange('B5').getValue(),
   };
-  if (!STORE_LAYOUTS[store]) throw new Error(`店舗名「${store}」の設定がありません（対応店舗：${Object.keys(STORE_LAYOUTS).join('、')}）。`);
+  const found = findLayout(store);
+  if (!found) throw new Error(`店舗名「${store}」の設定がありません。「設定」シートの店舗名を、${Object.keys(STORE_LAYOUTS).join('・')}のどれかにしてください。`);
+  settings.store = found.key;
   if (!settings.analysisUrl) throw new Error('「設定」シートに、今月の営業分析表のリンクを入力してください。');
   if (!settings.hqUrl) throw new Error('「設定」シートに、本部の報告書のリンクを入力してください。');
   if (WEEK_SHEETS.indexOf(settings.week) < 0) throw new Error('「実行」シートで、書き込む週（1週目〜5週目）を選んでください。');
@@ -573,7 +635,7 @@ function runAggregate() {
   const ui = SpreadsheetApp.getUi();
   try {
     const st = readSettings();
-    const layout = STORE_LAYOUTS[st.store];
+    const layout = findLayout(st.store).layout;
 
     // 本部の報告書：書き込む週のシートと、今入っている値・数式を読む
     const hqSs = SpreadsheetApp.openByUrl(st.hqUrl);
@@ -598,7 +660,7 @@ function runAggregate() {
     const periodMsgs = validatePeriod(sKey, eKey, an.days);
     if (periodMsgs.length) throw new Error(periodMsgs.join('\n'));
 
-    const agg = aggregate(an.days, an.purchaseByDate, sKey, eKey);
+    const agg = aggregate(an.days, an.purchaseByDate, sKey, eKey, layout);
     const values = Object.assign({}, agg.values);
     let items = HQ_ITEMS_ALL_WEEKS.slice();
     const notes = [];
@@ -609,7 +671,7 @@ function runAggregate() {
       if (values.prevYearMonthSales === null) notes.push('前年同月売上：営業分析表の前年売上（D列）が空欄のため、書き込みません。');
       if (prev) {
         const invEnd = prev.inventory ? prev.inventory.total : null;
-        const pm = prevMonthFigures(prev.days, prev.purchaseByDate, prev.prevInventory, invEnd);
+        const pm = prevMonthFigures(prev.days, prev.purchaseByDate, prev.prevInventory, invEnd, layout);
         Object.assign(values, pm);
         notes.push(`先月の実際原価率：（月初棚卸 ${round0(num(pm.detail.prevInventoryStart))} ＋ 仕入 ${round0(pm.detail.purchase)} − 月末棚卸 ${round0(num(invEnd))}）÷ 売上 ${round0(pm.detail.sales)}。月末棚卸は単価×個数で計算し直した値です。`);
       } else {
@@ -740,6 +802,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     colIndex, parseA1, parseAnalysis, parsePurchaseSheet, parseInventory, normalizeFormula,
     checkFormulaColumns, findErrorCells, checkDays, checkMonthStartCash, aggregate, monthFigures, prevMonthFigures,
-    validatePeriod, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
+    validatePeriod, findLayout, mealSales, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
   };
 }
