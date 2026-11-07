@@ -125,13 +125,15 @@ function computeReport(cfg, input, ctx) {
   const L = [];
   L.push(`【閉店報告】${dateLabel} ${cfg.displayName || cfg.store}`);
   if (cfg.weather === 'あり') L.push(`天気：${input.weather || '—'}／近隣イベント：${input.event || '—'}`);
-  L.push(`■売上 ${yen(net)}円（予算${yen(budget)}円／達成率${pct(ach)}）`);
+  L.push(budget > 0 ? `■売上 ${yen(net)}円（予算${yen(budget)}円／達成率${pct(ach)}）` : `■売上 ${yen(net)}円（予算未設定）`);
   if (taxIn) L.push(`総売上（税込）${yen(num(input.sales) + outsideGross)}円`);
   if (outsideGross > 0) L.push(`うちデリバリー ${outside.filter((k) => num(p[k]) > 0).map((k) => `${k}${yen(num(p[k]) / 1.08)}`).join('／')}円（税抜）`);
   L.push(monthBudget > 0 ? `月間累計 ${yen(cum)}円（月予算の${pct(cum / monthBudget)}）` : `月間累計 ${yen(cum)}円`);
   L.push(`■客数 ${cust}人（ランチ${lc}／ディナー${dc}）`);
   L.push(`リピーター${rep}／新規${newc}／不明${Math.max(unknown, 0)}（リピーター率${pct(cust > 0 ? rep / cust : NaN)}）`);
-  L.push(`■人件費 ${yen(labor)}円（予算${yen(laborBudget)}円／${pct(laborRate)}／${signed(laborDiff)}円 ${laborDiff >= 0 ? '予算内' : '予算オーバー'}）`);
+  L.push(laborBudget > 0
+    ? `■人件費 ${yen(labor)}円（予算${yen(laborBudget)}円／${pct(laborRate)}／${signed(laborDiff)}円 ${laborDiff >= 0 ? '予算内' : '予算オーバー'}）`
+    : `■人件費 ${yen(labor)}円（${pct(laborRate)}／予算未設定）`);
   L.push(`■ランチ${cfg.lunchTime ? ' ' + cfg.lunchTime : ''} ${yen(lunchNet)}円／客単価${lc ? yen(lunchNet / lc) : '—'}円`);
   L.push(`■ディナー${cfg.dinnerTime ? ' ' + cfg.dinnerTime : ''} ${yen(dinnerNet)}円／客単価${dc ? yen(dinnerNet / dc) : '—'}円`);
   L.push(`■売上内訳 ${pays.filter((k) => num(p[k]) > 0).map((k) => `${k}${yen(num(p[k]))}`).join('／') || '—'}`);
