@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>閉店報告</title>
+<style>
+:root{
+  --bg:#f3f5f8; --card:#ffffff; --ink:#18202e; --sub:#5f6878; --line:#dde2ea;
+  --accent:#1f4fa8; --accent-ink:#ffffff; --field:#fffbea; --field-line:#e7d48a;
+  --auto:#eef2f9; --good:#18794e; --warn:#a35b00; --bad:#b3261e;
+  --good-bg:#e4f4ec; --warn-bg:#fdf0db; --bad-bg:#fbe6e4; --line-green:#06c755;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#11151d; --card:#1a202b; --ink:#e8ecf3; --sub:#9aa3b3; --line:#2b3342;
+  --accent:#8fb2f5; --accent-ink:#0e1626; --field:#2a2617; --field-line:#6b5a22;
+  --auto:#202a3b; --good:#5cc995; --warn:#f0ad4e; --bad:#ff8a80;
+  --good-bg:#16302a; --warn-bg:#3a2c12; --bad-bg:#3d1c1a; --line-green:#2fd979; color-scheme:dark}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums;margin:0}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
+.head{max-width:560px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:18px;margin:0}
+.who{font-size:14px;color:var(--sub)}
+main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px;padding:14px max(16px,env(safe-area-inset-right,0px)) 160px max(16px,env(safe-area-inset-left,0px))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h2{font-size:16px;margin:0;display:flex;align-items:center;gap:8px}
+.card h2 .n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.full{grid-column:1/-1}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--sub);min-width:0}
+.inwrap{position:relative}
+input.num,input.txt,input.date{width:100%;font:inherit;font-size:20px;font-weight:700;color:var(--ink);background:var(--field);border:1.5px solid var(--field-line);border-radius:10px;padding:10px 40px 10px 12px;min-height:50px;text-align:right}
+input.txt,input.date{text-align:left;font-size:17px;padding-right:12px}
+.unit{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--sub);pointer-events:none}
+.autos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.auto{background:var(--auto);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--sub);min-width:0}
+.auto b{font-size:18px;color:var(--ink)}
+.box{min-height:50px;display:flex;align-items:center;justify-content:flex-end;font-size:20px;font-weight:700;background:var(--auto);border:1.5px dashed var(--line);border-radius:10px;padding:10px 12px}
+.pill{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px}
+.good{background:var(--good-bg);color:var(--good)} .warn{background:var(--warn-bg);color:var(--warn)} .bad{background:var(--bad-bg);color:var(--bad)}
+.msg{font-size:14px;border-radius:10px;padding:10px 12px}
+.stores{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.st{font:inherit;font-size:15px;font-weight:700;padding:12px 4px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.st[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn{font:inherit;font-size:17px;font-weight:700;border:0;border-radius:12px;padding:14px;background:var(--accent);color:var(--accent-ink);width:100%}
+.btn:disabled{opacity:.5}
+.checks{display:flex;flex-wrap:wrap;gap:8px}
+.chk{display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font-size:15px;min-height:48px;background:var(--bg)}
+.chk input{width:22px;height:22px;accent-color:var(--accent)}
+.hint{font-size:12px;color:var(--sub);margin:0}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.barin{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:10px}
+.kpis{display:flex;gap:12px;flex:1;min-width:0;font-size:12px;color:var(--sub)}
+.kpis div{display:flex;flex-direction:column}
+.kpis b{font-size:17px;color:var(--ink)}
+.send{font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:12px 16px;background:var(--accent);color:var(--accent-ink);white-space:nowrap}
+.copy{background:var(--line-green);color:#fff}
+pre.out{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:0}
+.link{background:none;border:0;color:var(--accent);font:inherit;text-decoration:underline;padding:0}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+@media (max-width:360px){.grid,.autos{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div class="head"><h1>閉店報告</h1><span class="who" id="who"></span></div></header>
+
+<main>
+  <!-- ログイン -->
+  <section class="card" id="login">
+    <h2>店舗を選んでください</h2>
+    <div class="stores" id="stores"></div>
+    <label class="f">暗証番号<input class="txt" id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
+    <label class="f">報告する日<input class="date" id="date" type="date"></label>
+    <button class="btn" id="open" type="button">入力をはじめる</button>
+    <div class="msg bad" id="loginErr" hidden></div>
+  </section>
+
+  <div id="formArea" hidden>
+    <div id="banners"></div>
+    <div id="form" style="display:flex;flex-direction:column;gap:14px"></div>
+  </div>
+
+  <section class="card" id="done" hidden>
+    <h2>送信しました</h2>
+    <p class="hint">下の文章をコピーして、LINEのグループに貼り付けてください。</p>
+    <pre class="out" id="out"></pre>
+    <button class="btn copy" id="copy" type="button">LINE用にコピー</button>
+    <div id="doneWarn"></div>
+    <button class="link" id="again" type="button">入力画面に戻る</button>
+  </section>
+</main>
+
+<div class="bar" id="bar" hidden>
+  <div class="barin">
+    <div class="kpis">
+      <div>達成率<b id="k1">—</b></div>
+      <div>人件費率<b id="k2">—</b></div>
+      <div>現金差異<b id="k3">—</b></div>
+    </div>
+    <button class="send" id="send" type="button">送信する</button>
+  </div>
+</div>
+
+<script>
+const computeReport = <?!= computeSrc ?>;
+let STORES = [], store = null, ctx = null, input = null, busy = false;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const yen = (n) => Math.round(n).toLocaleString('ja-JP');
+const pct = (n) => (isFinite(n) ? (Math.round(n * 1000) / 10).toFixed(1) + '%' : '—');
+const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('ja-JP');
+const store_ = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+function call(fn, ...args) {
+  return new Promise((ok, ng) => google.script.run.withSuccessHandler(ok).withFailureHandler((e) => ng(e))[fn](...args));
+}
+
+// ── ログイン ──
+call('apiInit').then((r) => {
+  STORES = r.stores;
+  $('date').value = r.today;
+  const last = store_('lastStore');
+  $('stores').innerHTML = STORES.map((s) => `<button class="st" type="button" data-s="${esc(s)}" aria-pressed="${s === last}">${esc(s === '鰻川田' ? '鰻 川田' : s)}</button>`).join('');
+  if (last) { store = last; $('pin').value = store_('pin_' + last) || ''; }
+  document.querySelectorAll('.st').forEach((b) => b.addEventListener('click', () => {
+    store = b.dataset.s;
+    document.querySelectorAll('.st').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    $('pin').value = store_('pin_' + store) || '';
+  }));
+});
+
+$('open').addEventListener('click', () => openForm($('date').value));
+
+function openForm(dateKey) {
+  if (!store) return showLoginErr('店舗を選んでください。');
+  if (!dateKey) return showLoginErr('報告する日を選んでください。');
+  $('open').disabled = true;
+  call('apiContext', store, $('pin').value, dateKey).then((c) => {
+    $('open').disabled = false;
+    store_('lastStore', store); store_('pin_' + store, $('pin').value);
+    ctx = c;
+    input = c.existingInput || blankInput(c.cfg, dateKey);
+    input.date = dateKey;
+    $('login').hidden = true; $('done').hidden = true; $('formArea').hidden = false; $('bar').hidden = false;
+    $('who').textContent = `${c.cfg.displayName}｜${dateKey.slice(5).replace('-', '/')}`;
+    renderBanners(); renderForm(); window.scrollTo(0, 0);
+  }).catch((e) => { $('open').disabled = false; showLoginErr(e.message || String(e)); });
+}
+function showLoginErr(m) { $('loginErr').textContent = m; $('loginErr').hidden = false; }
+
+function blankInput(cfg, dateKey) {
+  const o = { date: dateKey, staff: store_('staff_' + store) || '', sales: '', lunchSales: '', lunchCust: '', dinnerCust: '', rep: '', newc: '', labor: '',
+    pays: {}, cashPlaces: {}, cashOut: '', cashOutMemo: '', deposit: '', otherIn: '', memo: '', reason: '', items: {}, checks: {}, weather: '', event: '' };
+  return o;
+}
+
+function renderBanners() {
+  const b = [];
+  if (ctx.missing && ctx.missing.length) {
+    const list = ctx.missing.slice(-5).map((d) => `<button class="link" type="button" data-d="${d}">${d.slice(5).replace('-', '/')}</button>`).join('、');
+    b.push(`<div class="msg warn">まだ報告がない日があります：${list}${ctx.missing.length > 5 ? ' ほか' : ''}（お店が休みの日は入れなくて大丈夫です）</div>`);
+  }
+  if (ctx.existing) b.push('<div class="msg warn">この日はすでに報告があります。送信すると上書きします。</div>');
+  $('banners').innerHTML = b.join('');
+  $('banners').querySelectorAll('[data-d]').forEach((x) => x.addEventListener('click', () => { $('date').value = x.dataset.d; openForm(x.dataset.d); }));
+}
+
+// ── 入力欄 ──
+function numField(path, label, unit, full) {
+  const v = getPath(path);
+  return `<label class="f ${full ? 'full' : ''}">${esc(label)}<span class="inwrap"><input class="num" data-path="${esc(path)}" inputmode="numeric" pattern="[0-9]*" value="${v === '' || v == null ? '' : v}"><span class="unit">${unit}</span></span></label>`;
+}
+function txtField(path, label, full) {
+  return `<label class="f ${full ? 'full' : ''}">${esc(label)}<input class="txt" data-path="${esc(path)}" data-text="1" value="${esc(getPath(path))}"></label>`;
+}
+function getPath(p) { const [a, b] = p.split('.'); return b ? (input[a] || {})[b] : input[a]; }
+function setPath(p, v) { const [a, b] = p.split('.'); if (b) { input[a] = input[a] || {}; input[a][b] = v; } else input[a] = v; }
+
+function renderForm() {
+  const c = ctx.cfg, taxIn = c.salesBasis === '税込';
+  let h = '';
+  h += `<section class="card"><h2><span class="n">0</span>担当者</h2><div class="grid">${txtField('staff', '名前', true)}
+    ${c.weather === 'あり' ? txtField('weather', '天気') + txtField('event', '近隣イベント') : ''}</div></section>`;
+  h += `<section class="card"><h2><span class="n">1</span>売上</h2><div class="grid">
+    ${numField('sales', taxIn ? '総売上（税込・食券機の数字）' : '純売上（税抜・レジの日報）', '円', true)}
+    ${numField('lunchSales', 'ランチの売上' + (taxIn ? '（税込）' : ''), '円')}${numField('lunchCust', 'ランチの客数', '人')}
+    <div class="f"><span style="font-size:13px;color:var(--sub)">ディナーの売上（自動）</span><div class="box" id="dinnerbox">—</div></div>
+    ${numField('dinnerCust', 'ディナーの客数', '人')}
+    ${c.lunchTime ? `<p class="hint full">ランチ ${esc(c.lunchTime)}／ディナー ${esc(c.dinnerTime)}</p>` : ''}
+    ${(c.outside || []).length ? `<p class="hint full">${esc(c.outside.join('・'))}の売上は「売上内訳」に入れると、自動で売上に足されます。ランチの時間帯の注文は、ランチの売上にも含めてください。</p>` : ''}
+  </div><div id="a-sales"></div></section>`;
+  h += `<section class="card"><h2><span class="n">2</span>お客様の内訳</h2><div class="grid">${numField('rep', 'リピーター', '人')}${numField('newc', '新規', '人')}</div><div id="a-cust"></div></section>`;
+  h += `<section class="card"><h2><span class="n">3</span>人件費</h2><div class="grid">${numField('labor', '人件費の実績', '円', true)}</div><div id="a-labor"></div></section>`;
+  h += `<section class="card"><h2><span class="n">4</span>売上内訳（税込・日報の数字）</h2><div class="grid">${c.pays.map((k) => numField('pays.' + k, k, '円')).join('')}</div><div id="a-pay"></div></section>`;
+  h += `<section class="card"><h2><span class="n">5</span>現金</h2>
+    <p class="hint">閉店時に、場所ごとに数えて入れてください。</p>
+    <div class="grid">${c.places.map((k) => numField('cashPlaces.' + k, k, '円')).join('')}
+      ${numField('deposit', '今日の銀行入金', '円')}${numField('cashOut', '現金支出（立替・購入など）', '円')}
+      ${numField('otherIn', 'その他現金入金（釣銭補充など）', '円')}${txtField('cashOutMemo', '支出・入金の内容')}
+      ${txtField('memo', '備考・両替メモ', true)}</div>
+    <div id="a-cash"></div>
+    <label class="f full" id="reasonWrap" hidden>差異の理由（必須）<input class="txt" data-path="reason" data-text="1" value="${esc(input.reason || '')}"></label>
+  </section>`;
+  h += `<section class="card"><h2><span class="n">6</span>確認</h2>
+    <div class="grid">${c.items.map((k) => numField('items.' + k, k + 'の販売数', '個')).join('')}</div>
+    <div class="checks">${c.checks.map((k) => `<label class="chk"><input type="checkbox" data-check="${esc(k)}" ${(input.checks || {})[k] ? 'checked' : ''}>${esc(k)} OK</label>`).join('')}</div>
+  </section>
+  <section class="card"><h2>LINEに送る文章（見本）</h2><pre class="out" id="preview"></pre></section>
+  <div id="errs"></div>
+  <button class="link" id="back" type="button">店舗・日付を選び直す</button>`;
+  $('form').innerHTML = h;
+  $('form').querySelectorAll('input[data-path]').forEach((el) => el.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.text) setPath(t.dataset.path, t.value);
+    else { const d = t.value.replace(/[^0-9]/g, ''); setPath(t.dataset.path, d === '' ? '' : Number(d)); }
+    if (t.dataset.path === 'staff') store_('staff_' + store, t.value);
+    calc();
+  }));
+  $('form').querySelectorAll('input[data-check]').forEach((el) => el.addEventListener('change', (e) => { input.checks = input.checks || {}; input.checks[e.target.dataset.check] = e.target.checked; calc(); }));
+  $('back').addEventListener('click', () => { $('formArea').hidden = true; $('bar').hidden = true; $('login').hidden = false; $('who').textContent = ''; });
+  calc();
+}
+
+function calc() {
+  const c = ctx.cfg, taxIn = c.salesBasis === '税込';
+  const r = computeReport(c, input, ctx);
+  $('dinnerbox').textContent = yen(taxIn ? r.dinnerNet * 1.1 : r.dinnerNet) + '円' + (taxIn ? '（税込）' : '');
+  $('a-sales').innerHTML = `<div class="autos">
+    <div class="auto">予算<b>${ctx.budget ? yen(ctx.budget) + '円' : '未設定'}</b></div>
+    <div class="auto">達成率<b>${pct(r.ach)}</b></div>
+    <div class="auto">純売上（税抜）<b>${yen(r.net)}円</b></div>
+    <div class="auto">月間累計<b>${yen(r.cum)}円</b></div>
+    <div class="auto">総客数<b>${r.cust}人</b></div>
+    <div class="auto">客単価 ランチ／ディナー<b>${input.lunchCust ? yen(r.lunchNet / input.lunchCust) : '—'}／${input.dinnerCust ? yen(r.dinnerNet / input.dinnerCust) : '—'}</b></div></div>`;
+  $('a-cust').innerHTML = r.unknown < 0 ? '<div class="msg bad">リピーター＋新規が、総客数より多くなっています。</div>'
+    : `<div class="autos"><div class="auto">不明（自動）<b>${r.unknown}人</b></div><div class="auto">リピーター率<b>${pct(r.cust ? (Number(input.rep) || 0) / r.cust : NaN)}</b></div></div>`;
+  $('a-labor').innerHTML = `<div class="autos"><div class="auto">予算<b>${ctx.laborBudget ? yen(ctx.laborBudget) + '円' : '未設定'}</b></div><div class="auto">人件費率<b>${pct(r.laborRate)}</b></div>
+    <div class="auto" style="grid-column:1/-1">予算差額<b>${signed(r.laborDiff)}円<span class="pill ${r.laborDiff >= 0 ? 'good' : 'bad'}">${r.laborDiff >= 0 ? '予算内' : '予算オーバー'}</span></b></div></div>`;
+  $('a-pay').innerHTML = `<div class="autos"><div class="auto">内訳の合計<b>${yen(r.payTotal)}円</b></div><div class="auto">売上（税込）<b>${yen(r.posGross)}円</b></div></div>`
+    + (r.payOk ? '<div class="msg good">内訳と売上が合っています。</div>' : `<div class="msg warn">内訳（レジ分）が売上より${signed(r.payDiff)}円ずれています。</div>`);
+  $('a-cash').innerHTML = `<div class="autos">
+    <div class="auto">開店時の現金（前日の残高）<b>${r.hasOpening ? yen(ctx.opening) + '円' : '前日未入力'}</b></div>
+    <div class="auto">理論上の金額<b>${r.hasOpening ? yen(r.theory) + '円' : '—'}</b></div>
+    <div class="auto">数えた現金の合計<b>${yen(r.counted)}円</b></div>
+    <div class="auto">差異<b>${r.hasOpening ? signed(r.diff) + '円' : '—'}${r.hasOpening ? `<span class="pill ${r.cashOk ? 'good' : 'bad'}">${r.cashOk ? 'OK' : '要確認'}</span>` : ''}</b></div></div>
+    <p class="hint">理論上の金額 ＝ 開店時の現金 ＋ 現金売上 ＋ その他現金入金 − 現金支出 − 銀行入金</p>`;
+  $('reasonWrap').hidden = !(r.hasOpening && !r.cashOk);
+  $('preview').textContent = r.lineText;
+  $('k1').textContent = pct(r.ach); $('k2').textContent = pct(r.laborRate); $('k3').textContent = r.hasOpening ? signed(r.diff) + '円' : '—';
+  $('errs').innerHTML = r.errors.concat(r.warnings).length
+    ? `<div class="msg ${r.errors.length ? 'bad' : 'warn'}">${r.errors.concat(r.warnings).map(esc).join('<br>')}</div>` : '';
+  return r;
+}
+
+// ── 送信 ──
+$('send').addEventListener('click', () => submit(false));
+function submit(overwrite) {
+  if (busy) return;
+  const r = calc();
+  if (r.errors.length) { $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (ctx.existing && !overwrite) {
+    $('errs').innerHTML = '<div class="msg warn">この日はすでに報告があります。<button class="btn" id="ow" type="button" style="margin-top:8px">上書きして送信する</button></div>';
+    $('ow').addEventListener('click', () => submit(true));
+    $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  busy = true; $('send').disabled = true; $('send').textContent = '送信中…';
+  call('apiSubmit', store, $('pin').value, input, overwrite || ctx.existing).then((res) => {
+    busy = false; $('send').disabled = false; $('send').textContent = '送信する';
+    if (res.needOverwrite) { ctx.existing = true; return submit(false); }
+    if (!res.ok) { $('errs').innerHTML = `<div class="msg bad">${(res.errors || []).map(esc).join('<br>')}</div>`; return; }
+    $('out').textContent = res.lineText;
+    $('doneWarn').innerHTML = (res.warnings || []).length ? `<div class="msg warn">${res.warnings.map(esc).join('<br>')}</div>` : '';
+    $('formArea').hidden = true; $('bar').hidden = true; $('done').hidden = false; window.scrollTo(0, 0);
+  }).catch((e) => {
+    busy = false; $('send').disabled = false; $('send').textContent = '送信する';
+    $('errs').innerHTML = `<div class="msg bad">送信できませんでした。電波の良いところでもう一度押してください。（${esc(e.message || e)}）</div>`;
+  });
+}
+
+$('copy').addEventListener('click', () => {
+  const t = $('out').textContent;
+  const ok = () => { $('copy').textContent = 'コピーしました'; setTimeout(() => { $('copy').textContent = 'LINE用にコピー'; }, 2000); };
+  const fb = () => { const rg = document.createRange(); rg.selectNodeContents($('out')); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); $('copy').textContent = '文章を選択しました。長押しでコピー'; };
+  try { navigator.clipboard.writeText(t).then(ok, fb); } catch (e) { fb(); }
+});
+$('again').addEventListener('click', () => openForm(input.date));
+</script>
+</body>
+</html>
