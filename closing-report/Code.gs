@@ -621,6 +621,8 @@ function writeShareSheet(book, store, cfg, recs, ym) {
     sh = book.insertSheet(name, pos);
   }
   sh.clear();
+  sh.setFrozenRows(0);
+  sh.setFrozenColumns(0);
   sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
 
   const { rows, total } = buildMonthlyRows(recs, ym);
@@ -668,7 +670,7 @@ function writeShareSheet(book, store, cfg, recs, ym) {
 
   sh.getRange(4, 1, N + 3, W).setBorder(true, true, true, true, true, true, '#b7c4c4', SpreadsheetApp.BorderStyle.SOLID);
   sh.setFrozenRows(5);
-  sh.setFrozenColumns(1);
+  sh.setFrozenColumns(2); // 「基本情報」（A:B）が結合されているので、日付・担当者の2列を固定
   sh.setColumnWidth(1, 90); sh.setColumnWidth(2, 80);
   sh.setColumnWidths(3, 11, 95);
   sh.setColumnWidth(14, 200); sh.setColumnWidth(15, 220);
