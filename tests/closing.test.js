@@ -76,4 +76,17 @@ const recs = [{ date: '2026-11-01', net: 100 }, { date: '2026-11-02', net: 200 }
 eq(G.missingDays(recs, '2026-11-05').join(','), '2026-11-03', '未入力の日');
 eq(G.monthCumBefore(recs, '2026-11-04'), 300, '月間累計（前月は含めない）');
 
+// 社長共有用の月の表
+const mrecs = G.recomputeCashChain([
+  { date: '2026-11-01', staff: 'A', grossInput: 1000, cashSales: 400, counted: 10400, memo: 'm' },
+  { date: '2026-11-03', staff: 'B', grossInput: 2000, cashSales: 500, deposit: 5000, counted: 5800, reason: '数え間違い' },
+], 10000);
+const mt = G.buildMonthlyRows(mrecs, '2026-11');
+eq(mt.rows.length, 30, '11月は30行');
+eq(mt.rows[0][0], '2026-11-01', '1行目は1日'); eq(mt.rows[1][1], '', '記録のない日は空欄');
+eq(mt.rows[2][6], 10400, '3日の開店現金＝1日の実際現金'); eq(mt.rows[2][12], -100, '3日の差異'); eq(mt.rows[2][13], '数え間違い', '差異の理由');
+eq(mt.total[0], '月間合計', '合計の見出し'); eq(mt.total[2], 3000, '総売上の合計'); eq(mt.total[3], 900, '現金売上の合計');
+eq(mt.total[4], 2100, '現金以外の合計'); eq(mt.total[8], 5000, '銀行入金の合計'); eq(mt.total[12], -100, '差異の合計'); eq(mt.total[11], '', '実際現金は合計しない');
+eq(G.buildMonthlyRows([], '2027-02').rows.length, 28, '2月は28行');
+
 console.log(`OK: ${pass}件のテストに合格しました`);

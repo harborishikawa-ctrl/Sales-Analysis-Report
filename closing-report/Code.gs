@@ -228,6 +228,35 @@ function convertOldCashSheet(values, formulas, store, dateKey) {
   return { records: out, initialOpening };
 }
 
+/**
+ * 社長共有用：1店舗・1か月分の表（旧「現金管理表」と同じ並び）を作る。
+ * 記録がない日も1日1行で出す。合計は 総売上・現金売上・現金以外・現金支出・銀行入金・その他現金入金・現金差異。
+ */
+const MONTHLY_HEADERS = ['日付', '担当者', '総売上', '現金売上', '現金以外', '売上判定', '開店現金合計', '現金支出', '銀行入金',
+  'その他現金入金', '理論現金合計', '実際現金合計', '現金差異', '差異の理由', '備考・両替メモ', '内訳1', '内訳2'];
+const MONTHLY_KEYS = ['date', 'staff', 'grossInput', 'cashSales', 'nonCash', 'salesCheck', 'opening', 'cashOut', 'deposit',
+  'otherIn', 'theory', 'counted', 'diff', 'reason', 'memo', 'place1', 'place2'];
+const MONTHLY_SUM_KEYS = ['grossInput', 'cashSales', 'nonCash', 'cashOut', 'deposit', 'otherIn', 'diff'];
+
+function buildMonthlyRows(records, ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  const byDate = {};
+  records.forEach((r) => { byDate[r.date] = r; });
+  const rows = [];
+  for (let d = 1; d <= lastDay; d++) {
+    const key = `${ym}-${String(d).padStart(2, '0')}`;
+    const r = byDate[key];
+    rows.push(MONTHLY_KEYS.map((k) => (k === 'date' ? key : r && r[k] != null ? r[k] : '')));
+  }
+  const total = MONTHLY_KEYS.map((k, j) => {
+    if (k === 'date') return '月間合計';
+    if (MONTHLY_SUM_KEYS.indexOf(k) < 0) return '';
+    return rows.reduce((a, row) => a + (typeof row[j] === 'number' && isFinite(row[j]) ? row[j] : 0), 0);
+  });
+  return { rows, total };
+}
+
 // ═══════════════════════════════════════════
 // ここから下は Googleスプレッドシート・入力画面を操作する部分
 // ═══════════════════════════════════════════
@@ -243,6 +272,8 @@ function onOpen() {
     .addItem('予算を営業分析表から取り込む', 'importBudgetsMenu')
     .addItem('10月の現金管理表を取り込む', 'importOldCashMenu')
     .addItem('現金の計算をやり直す', 'recomputeAllMenu')
+    .addSeparator()
+    .addItem('社長共有用の現金管理表を作る・更新する', 'updateShareMenu')
     .addToUi();
 }
 
@@ -443,6 +474,8 @@ function apiSubmit(store, pin, input, overwrite) {
     // 月間累計は、さかのぼって入れた日があると後ろの日が変わるので入れ直す
     recs.forEach((r) => { if (typeof r.net === 'number') r.cum = Math.round(monthCumBefore(recs, r.date) + r.net); });
     writeRecords(store, recs);
+    // 社長共有用の表も更新（失敗しても送信は成功のままにする）
+    try { const book = shareBook(false); if (book) writeShareMonths(book, store, cfg, recs, key.slice(0, 7)); } catch (e) { console.warn(e); }
     return { ok: true, lineText: res.lineText, warnings: res.warnings };
   } finally {
     lock.releaseLock();
@@ -540,10 +573,131 @@ function importOldCashMenu() {
 
 function recomputeAllMenu() {
   STORES.forEach((st) => { const recs = readRecords(st); recomputeCashChain(recs, initialOpening(st)); writeRecords(st, recs); });
+  const book = shareBook(false);
+  if (book) updateShareAll(book);
   SpreadsheetApp.getUi().alert('3店舗の現金の計算をやり直しました。');
+}
+
+// ── 社長共有用の現金管理表（別ファイル。見るだけで共有する） ────────────
+
+const SHARE_PROP = 'SHARE_SPREADSHEET_ID';
+const SHARE_NAME = '現金管理表（社長共有用）';
+
+/** 社長共有用のファイルを開く。create=true でまだなければ作る（このファイルと同じフォルダに置く） */
+function shareBook(create) {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty(SHARE_PROP);
+  if (id) {
+    try { return SpreadsheetApp.openById(id); } catch (e) { if (!create) return null; }
+  }
+  if (!create) return null;
+  const book = SpreadsheetApp.create(SHARE_NAME);
+  props.setProperty(SHARE_PROP, book.getId());
+  try {
+    const parents = DriveApp.getFileById(ss().getId()).getParents();
+    if (parents.hasNext()) DriveApp.getFileById(book.getId()).moveTo(parents.next());
+  } catch (e) { /* マイドライブ直下のままでも使える */ }
+  return book;
+}
+
+function shareSheetName(store, ym) { return `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7))}月_${store}`; }
+
+/** fromYm の月から、記録がある最後の月まで書き直す（さかのぼって入れると翌月の開店現金も変わるため） */
+function writeShareMonths(book, store, cfg, recs, fromYm) {
+  const months = {};
+  recs.forEach((r) => { const ym = String(r.date).slice(0, 7); if (ym >= fromYm) months[ym] = true; });
+  Object.keys(months).sort().forEach((ym) => writeShareSheet(book, store, cfg, recs, ym));
+}
+
+/** 1店舗・1か月分のシートを、旧「現金管理表」と同じ見た目で書く */
+function writeShareSheet(book, store, cfg, recs, ym) {
+  const name = shareSheetName(store, ym);
+  let sh = book.getSheetByName(name);
+  if (!sh) {
+    // 月の順・店舗の順に並べる
+    const order = (n) => { const i = STORES.findIndex((st) => n.endsWith('_' + st)); const mm = /^(\d+)年(\d+)月_/.exec(n); return mm ? Number(mm[1]) * 1000 + Number(mm[2]) * 10 + i : -1; };
+    const me = order(name);
+    const pos = book.getSheets().filter((s2) => order(s2.getName()) >= 0 && order(s2.getName()) < me).length;
+    sh = book.insertSheet(name, pos);
+  }
+  sh.clear();
+  sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
+
+  const { rows, total } = buildMonthlyRows(recs, ym);
+  const W = MONTHLY_HEADERS.length;
+  const N = rows.length;
+  const displayName = cfg && cfg.displayName ? cfg.displayName : store;
+  const places = (cfg && cfg.places) || [];
+
+  sh.getRange('A1').setValue(`現金管理表｜${displayName}`).setFontSize(14).setFontWeight('bold');
+  sh.getRange('C1:D1').setValues([['対象年月：', `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7))}月`]]).setFontWeight('bold');
+  sh.getRange('F1:G1').setValues([['最終更新：', Utilities.formatDate(new Date(), tz(), 'yyyy/MM/dd HH:mm')]]);
+  sh.getRange('A2').setValue('閉店報告の送信で自動更新されます（このファイルでは入力しません）／オレンジ=前日の実際現金合計が未入力／赤=現金差異あり')
+    .setFontColor('#555555');
+
+  // 見出し（4行目：グループ、5行目：項目）
+  const groups = [['A4:B4', '基本情報'], ['C4:F4', '売上（POS日報より）'], ['G4:M4', '現金管理（レジ＋金庫の合計）'], ['N4:O4', '連絡・記録'], ['P4:Q4', '実際現金の内訳']];
+  groups.forEach(([a1, label]) => sh.getRange(a1).merge().setValue(label));
+  sh.getRange(4, 1, 1, W).setBackground('#2e6b6c').setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center');
+  const headers = MONTHLY_HEADERS.slice();
+  headers[15] = places[0] || '内訳1';
+  headers[16] = places[1] || '内訳2';
+  sh.getRange(5, 1, 1, W).setValues([headers]).setBackground('#1f4e4f').setFontColor('#ffffff').setFontWeight('bold')
+    .setHorizontalAlignment('center').setWrap(true);
+
+  // 日別の行
+  const data = rows.map((r) => [new Date(r[0] + 'T00:00:00')].concat(r.slice(1)));
+  sh.getRange(6, 1, N, W).setValues(data);
+  sh.getRange(6, 1, N, 1).setNumberFormat('m/d（ddd）');
+  ['C', 'D', 'E', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'P', 'Q'].forEach((c) => sh.getRange(`${c}6:${c}${6 + N}`).setNumberFormat('#,##0'));
+
+  // 色：差異ありは赤、前日未入力はオレンジ
+  const bg = rows.map((r) => r.map((v, j) => {
+    if (j === 12 && typeof v === 'number' && v !== 0) return '#f4cccc';
+    if ((j === 6 || j === 10) && v === '前日未入力') return '#fce5cd';
+    return null;
+  }));
+  sh.getRange(6, 1, N, W).setBackgrounds(bg);
+  const fc = rows.map((r) => r.map((v, j) => (j === 12 && typeof v === 'number' && v !== 0 ? '#c00000' : null)));
+  sh.getRange(6, 1, N, W).setFontColors(fc);
+
+  // 月間合計
+  const tr = sh.getRange(6 + N, 1, 1, W);
+  tr.setValues([total]).setBackground('#dfe8e8').setFontWeight('bold');
+  if (typeof total[12] === 'number' && total[12] !== 0) sh.getRange(6 + N, 13).setFontColor('#c00000');
+
+  sh.getRange(4, 1, N + 3, W).setBorder(true, true, true, true, true, true, '#b7c4c4', SpreadsheetApp.BorderStyle.SOLID);
+  sh.setFrozenRows(5);
+  sh.setFrozenColumns(1);
+  sh.setColumnWidth(1, 90); sh.setColumnWidth(2, 80);
+  sh.setColumnWidths(3, 11, 95);
+  sh.setColumnWidth(14, 200); sh.setColumnWidth(15, 220);
+  sh.setColumnWidths(16, 2, 110);
+}
+
+/** 3店舗・記録がある全部の月を書き直す */
+function updateShareAll(book) {
+  const cfgs = readConfigs(false);
+  STORES.forEach((st) => {
+    const recs = readRecords(st);
+    if (recs.length) writeShareMonths(book, st, cfgs[st], recs, '0000-00');
+  });
+  // 新しく作ったときの空のシートを消す
+  book.getSheets().forEach((s2) => {
+    if (book.getSheets().length > 1 && /^(シート1|Sheet1)$/.test(s2.getName())) book.deleteSheet(s2);
+  });
+}
+
+function updateShareMenu() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const book = shareBook(true);
+    updateShareAll(book);
+    ui.alert(`「${SHARE_NAME}」を更新しました。\n\n社長には、このファイルを「閲覧者」で共有してください。\n${book.getUrl()}\n\n（今後は、閉店報告が送信されるたびに自動で更新されます）`);
+  } catch (e) { ui.alert(`作れませんでした。\n${e.message}`); }
 }
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { computeReport, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, STORES, REC_COLS };
+  module.exports = { computeReport, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, STORES, REC_COLS };
 }
