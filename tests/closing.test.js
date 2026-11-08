@@ -89,4 +89,23 @@ eq(mt.total[0], '月間合計', '合計の見出し'); eq(mt.total[2], 3000, '�
 eq(mt.total[4], 2100, '現金以外の合計'); eq(mt.total[8], 5000, '銀行入金の合計'); eq(mt.total[12], -100, '差異の合計'); eq(mt.total[11], '', '実際現金は合計しない');
 eq(G.buildMonthlyRows([], '2027-02').rows.length, 28, '2月は28行');
 
+// 営業分析表のリンク・大きな差異の警告
+c = cfg({ store: '鰻川田', displayName: '鰻 川田', pays: ['現金'], places: ['レジ', '金庫'], analysisUrl: 'https://example.com/x' });
+r = G.computeReport(c, { date: '2026-11-08', staff: 'テスト', sales: 40000, pays: { 現金: 40090 }, cashOut: 810, cashPlaces: { レジ: 259340 } }, { budget: 1000, opening: 260908 });
+eq(r.lineText.split('\n').pop(), '営業分析表：https://example.com/x', 'LINE文章の最後に営業分析表のリンク');
+eq(r.bigDiff, true, '差異が1万円以上なら警告'); eq(r.warnings.some((w) => w.includes('開店時の現金')), true, '警告の文章');
+r = G.computeReport(c, { date: '2026-11-08', staff: 'テスト', sales: 40000, pays: { 現金: 40090 }, cashOut: 810, cashPlaces: { レジ: 298620 } }, { budget: 1000, opening: 259340 });
+eq(r.bigDiff, false, '差異0なら警告なし'); eq(Math.round(r.diff), 0, '11/8の川田は差異0');
+c = cfg({ pays: ['現金'], places: ['レジ', '金庫'] });
+eq(G.computeReport(c, { sales: 1, pays: {}, cashPlaces: { レジ: 1 } }, { opening: 1 }).lineText.includes('営業分析表'), false, 'リンクがなければ行を出さない');
+
+// シートで直した記録を入力画面に反映
+let mg = G.mergeRecordIntoInput({ pays: { 現金: 45500 }, cashOut: '', deposit: 200000, cashPlaces: { レジ: 50000, 金庫: 210908 }, staff: 'A' },
+  { cashSales: 45500, cashOut: 568, deposit: 200000, otherIn: '', counted: 259340, place1: 50000, place2: 210908 }, ['レジ', '金庫']);
+eq(mg.edited, true, 'シートで直した日は edited'); eq(mg.input.cashOut, 568, '現金支出をシートの値に');
+eq(mg.input.cashPlaces['レジ'] + mg.input.cashPlaces['金庫'], 259340, '数えた現金の合計をシートの値に'); eq(mg.input.cashPlaces['レジ'], 48432, '内訳が合わなければ最初の場所（レジ）で調整');
+eq(mg.input.staff, 'A', 'ほかの入力はそのまま');
+mg = G.mergeRecordIntoInput({ pays: { 現金: 100 }, cashPlaces: { レジ: 60, 金庫: 40 } }, { cashSales: 100, counted: 100, place1: 60, place2: 40 }, ['レジ', '金庫']);
+eq(mg.edited, false, '直していなければ edited=false');
+
 console.log(`OK: ${pass}件のテストに合格しました`);

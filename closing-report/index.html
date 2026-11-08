@@ -104,13 +104,19 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 
 <script>
 const computeReport = <?!= computeSrc ?>;
-let STORES = [], store = null, ctx = null, input = null, busy = false;
+let STORES = [], store = null, ctx = null, input = null, busy = false, bigOk = false, restored = null;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const yen = (n) => Math.round(n).toLocaleString('ja-JP');
 const pct = (n) => (isFinite(n) ? (Math.round(n * 1000) / 10).toFixed(1) + '%' : '—');
 const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('ja-JP');
 const store_ = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+const draftKey = () => `draft_${store}_${input && input.date}`;
+// 入力の途中経過をこのスマホに保存する（ページが落ちても戻せるように）
+function saveDraft() { if (input && store) store_(draftKey(), JSON.stringify({ t: Date.now(), input })); }
+function dropDraft(key) { try { localStorage.removeItem(key); } catch (e) { /* 保存できない端末は無視 */ } }
+function loadDraft(key) { try { const d = JSON.parse(store_(key) || 'null'); return d && d.input ? d : null; } catch (e) { return null; } }
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); });
 function call(fn, ...args) {
   return new Promise((ok, ng) => google.script.run.withSuccessHandler(ok).withFailureHandler((e) => ng(e))[fn](...args));
 }
@@ -138,9 +144,13 @@ function openForm(dateKey) {
   call('apiContext', store, $('pin').value, dateKey).then((c) => {
     $('open').disabled = false;
     store_('lastStore', store); store_('pin_' + store, $('pin').value);
-    ctx = c;
+    ctx = c; bigOk = false;
     input = c.existingInput || blankInput(c.cfg, dateKey);
     input.date = dateKey;
+    // 送信前に落ちた入力が残っていれば、それを戻す
+    const d = loadDraft(`draft_${store}_${dateKey}`);
+    restored = d ? d.t : null;
+    if (d) { input = d.input; input.date = dateKey; }
     $('login').hidden = true; $('done').hidden = true; $('formArea').hidden = false; $('bar').hidden = false;
     $('who').textContent = `${c.cfg.displayName}｜${dateKey.slice(5).replace('-', '/')}`;
     renderBanners(); renderForm(); window.scrollTo(0, 0);
@@ -160,9 +170,19 @@ function renderBanners() {
     const list = ctx.missing.slice(-5).map((d) => `<button class="link" type="button" data-d="${d}">${d.slice(5).replace('-', '/')}</button>`).join('、');
     b.push(`<div class="msg warn">まだ報告がない日があります：${list}${ctx.missing.length > 5 ? ' ほか' : ''}（お店が休みの日は入れなくて大丈夫です）</div>`);
   }
+  if (restored) {
+    const t = new Date(restored);
+    b.push(`<div class="msg good">送信前の入力（${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}）を戻しました。続きから入力してください。<br><button class="link" type="button" id="clearDraft">戻さずに最初から入力する</button></div>`);
+  }
   if (ctx.existing) b.push('<div class="msg warn">この日はすでに報告があります。送信すると上書きします。</div>');
+  if (ctx.existing && ctx.editedInSheet) b.push('<div class="msg warn">この日の現金は、記録シートで直した数字を表示しています。</div>');
   $('banners').innerHTML = b.join('');
   $('banners').querySelectorAll('[data-d]').forEach((x) => x.addEventListener('click', () => { $('date').value = x.dataset.d; openForm(x.dataset.d); }));
+  if ($('clearDraft')) $('clearDraft').addEventListener('click', () => {
+    dropDraft(draftKey()); restored = null;
+    input = ctx.existingInput || blankInput(ctx.cfg, input.date);
+    renderBanners(); renderForm();
+  });
 }
 
 // ── 入力欄 ──
@@ -193,7 +213,9 @@ function renderForm() {
   h += `<section class="card"><h2><span class="n">3</span>人件費</h2><div class="grid">${numField('labor', '人件費の実績', '円', true)}</div><div id="a-labor"></div></section>`;
   h += `<section class="card"><h2><span class="n">4</span>売上内訳（税込・日報の数字）</h2><div class="grid">${c.pays.map((k) => numField('pays.' + k, k, '円')).join('')}</div><div id="a-pay"></div></section>`;
   h += `<section class="card"><h2><span class="n">5</span>現金</h2>
-    <p class="hint">閉店時に、場所ごとに数えて入れてください。</p>
+    <div class="msg warn" style="margin:0">開店時の現金（前日の残高）：<b>${typeof ctx.opening === 'number' ? yen(ctx.opening) + '円' : '前日未入力'}</b><br>
+      ※ここに入れるのは<b>閉店時に数えた現金</b>です。開店時の金額（レジの「釣銭準備金」）ではありません。</div>
+    <p class="hint">閉店後、<b>入金する分を封筒に分けてから</b>、残った現金を場所ごとに数えて入れてください。封筒の分は「今日の銀行入金」に入れます。</p>
     <div class="grid">${c.places.map((k) => numField('cashPlaces.' + k, k, '円')).join('')}
       ${numField('deposit', '今日の銀行入金', '円')}${numField('cashOut', '現金支出（立替・購入など）', '円')}
       ${numField('otherIn', 'その他現金入金（釣銭補充など）', '円')}${txtField('cashOutMemo', '支出・入金の内容')}
@@ -219,9 +241,10 @@ function renderForm() {
       setPath(t.dataset.path, d === '' ? '' : Number(d));
     }
     if (t.dataset.path === 'staff') store_('staff_' + store, t.value);
-    calc();
+    if (/^cashPlaces\.|^deposit$|^cashOut$|^otherIn$|^pays\.現金$/.test(t.dataset.path)) bigOk = false;
+    calc(); saveDraft();
   }));
-  $('form').querySelectorAll('input[data-check]').forEach((el) => el.addEventListener('change', (e) => { input.checks = input.checks || {}; input.checks[e.target.dataset.check] = e.target.checked; calc(); }));
+  $('form').querySelectorAll('input[data-check]').forEach((el) => el.addEventListener('change', (e) => { input.checks = input.checks || {}; input.checks[e.target.dataset.check] = e.target.checked; calc(); saveDraft(); }));
   $('back').addEventListener('click', () => { $('formArea').hidden = true; $('bar').hidden = true; $('login').hidden = false; $('who').textContent = ''; });
   calc();
 }
@@ -263,23 +286,34 @@ function submit(overwrite) {
   if (busy) return;
   const r = calc();
   if (r.errors.length) { $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (r.bigDiff && !bigOk) {
+    $('errs').innerHTML = `<div class="msg bad">現金差異が<b>${signed(r.diff)}円</b>と大きくなっています。<br>
+      ・開店時の現金（${yen(ctx.opening)}円）を、閉店時の現金として入れていませんか？<br>
+      ・入金する分まで数えていませんか？<br>もう一度数えて、合っていれば下のボタンで送信してください。
+      <button class="btn" id="bigok" type="button" style="margin-top:8px">数え直した。このまま送信する</button></div>`;
+    $('bigok').addEventListener('click', () => { bigOk = true; submit(overwrite); });
+    $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   if (ctx.existing && !overwrite) {
     $('errs').innerHTML = '<div class="msg warn">この日はすでに報告があります。<button class="btn" id="ow" type="button" style="margin-top:8px">上書きして送信する</button></div>';
     $('ow').addEventListener('click', () => submit(true));
     $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
-  busy = true; $('send').disabled = true; $('send').textContent = '送信中…';
+  busy = true; $('send').disabled = true; $('send').textContent = '送信中…'; saveDraft();
   call('apiSubmit', store, $('pin').value, input, overwrite || ctx.existing).then((res) => {
     busy = false; $('send').disabled = false; $('send').textContent = '送信する';
     if (res.needOverwrite) { ctx.existing = true; return submit(false); }
     if (!res.ok) { $('errs').innerHTML = `<div class="msg bad">${(res.errors || []).map(esc).join('<br>')}</div>`; return; }
+    dropDraft(draftKey()); restored = null;
     $('out').textContent = res.lineText;
     $('doneWarn').innerHTML = (res.warnings || []).length ? `<div class="msg warn">${res.warnings.map(esc).join('<br>')}</div>` : '';
     $('formArea').hidden = true; $('bar').hidden = true; $('done').hidden = false; window.scrollTo(0, 0);
   }).catch((e) => {
     busy = false; $('send').disabled = false; $('send').textContent = '送信する';
-    $('errs').innerHTML = `<div class="msg bad">送信できませんでした。電波の良いところでもう一度押してください。（${esc(e.message || e)}）</div>`;
+    $('errs').innerHTML = `<div class="msg bad">送信できませんでした。入力はこのスマホに残っています。電波の良いところで、もう一度「送信する」を押してください。（${esc(e.message || e)}）</div>`;
+    $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 }
 

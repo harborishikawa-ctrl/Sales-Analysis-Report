@@ -114,6 +114,7 @@ function computeReport(cfg, input, ctx) {
   if (counted <= 0) errors.push('数えた現金を入れてください。');
   if (!hasOpening) warnings.push('前日の実際現金が記録されていないため、現金差異を計算できません。前日の報告を先に入れてください。');
   if (hasOpening && !cashOk && !String(input.reason || '').trim()) errors.push(`現金差異が${signed(diff)}円あります。理由を入れてください。`);
+  if (hasOpening && Math.abs(diff) >= 10000) warnings.push(`現金差異が${signed(diff)}円と大きくなっています。開店時の現金（${yen(ctx.opening)}円）を閉店時の現金として入れていないか、入金する分まで数えていないか、確認してください。`);
   if (!payOk) warnings.push(`売上内訳の合計（レジ分 ${yen(inPos)}円）が、売上（税込 ${yen(posGross)}円）と${signed(payDiff)}円ずれています。入力を確認してください。`);
   if (budget <= 0) warnings.push('この日の予算が「予算」シートにありません。');
 
@@ -145,11 +146,12 @@ function computeReport(cfg, input, ctx) {
   if ((cfg.checks || []).length) L.push(`■確認 ${(cfg.checks || []).map((c) => `${c} ${(input.checks || {})[c] ? 'OK' : '未'}`).join('／')}`);
   if ((cfg.items || []).length) L.push(`■注力商品 ${(cfg.items || []).map((it) => `${it} ${num((input.items || {})[it])}個`).join('／')}`);
   L.push(`担当：${input.staff || '—'}`);
+  if (cfg.analysisUrl) L.push(`営業分析表：${cfg.analysisUrl}`);
 
   return {
     net, grossInput, posNet, outsideGross, lunchNet, dinnerNet, cust, unknown, ach, cum, labor, laborRate, laborDiff,
     payTotal, inPos, posGross, payDiff, payOk, counted, cashSales, nonCash: grossInput - cashSales,
-    theory, diff, cashOk, hasOpening, errors, warnings, lineText: L.join('\n'),
+    theory, diff, cashOk, hasOpening, bigDiff: hasOpening && Math.abs(diff) >= 10000, errors, warnings, lineText: L.join('\n'),
   };
 }
 
@@ -177,6 +179,40 @@ function recomputeCashChain(records, initialOpening) {
     r.salesCheck = isNum(r.grossInput) ? 'OK' : '';
   });
   return records;
+}
+
+/**
+ * シートで直した記録を、入力画面の内容（入力内容のJSON）に反映する。
+ * 現金売上・現金支出・銀行入金・その他現金入金・実際現金は、シートの値を正とする。
+ * 戻り値：{ input, edited }（edited=true ならシートの値で書き換えた）
+ */
+function mergeRecordIntoInput(input, rec, places) {
+  const isNum = (v) => typeof v === 'number' && isFinite(v);
+  const n = (v) => (isNum(v) ? v : 0);
+  const out = JSON.parse(JSON.stringify(input || {}));
+  out.pays = out.pays || {};
+  out.cashPlaces = out.cashPlaces || {};
+  let edited = false;
+  const setIf = (cur, val, apply) => { if (n(cur) !== n(val)) { apply(isNum(val) ? val : ''); edited = true; } };
+  setIf(out.pays['現金'], rec.cashSales, (v) => { out.pays['現金'] = v; });
+  setIf(out.cashOut, rec.cashOut, (v) => { out.cashOut = v; });
+  setIf(out.deposit, rec.deposit, (v) => { out.deposit = v; });
+  setIf(out.otherIn, rec.otherIn, (v) => { out.otherIn = v; });
+  if (isNum(rec.counted) && places.length) {
+    const cur = places.reduce((a, k) => a + n(out.cashPlaces[k]), 0);
+    if (cur !== rec.counted) {
+      edited = true;
+      const p1 = rec.place1, p2 = rec.place2;
+      if (isNum(p1) && places.length > 1 && n(p1) + n(p2) === rec.counted) {
+        out.cashPlaces[places[0]] = p1; out.cashPlaces[places[1]] = isNum(p2) ? p2 : 0;
+      } else {
+        const rest = places.slice(1).reduce((a, k) => a + n(out.cashPlaces[k]), 0);
+        if (rest <= rec.counted) out.cashPlaces[places[0]] = rec.counted - rest;
+        else { places.forEach((k) => { out.cashPlaces[k] = 0; }); out.cashPlaces[places[0]] = rec.counted; }
+      }
+    }
+  }
+  return { input: out, edited };
 }
 
 /** 月間累計（税抜）：同じ月で、その日より前の純売上の合計 */
@@ -425,12 +461,16 @@ function apiContext(store, pin, key) {
   if (existing && typeof existing.openingOverride === 'number') opening = existing.openingOverride;
   else if (prev && typeof prev.counted === 'number') opening = prev.counted;
   else if (!prev) opening = initialOpening(store);
-  let existingInput = null;
+  let existingInput = null, editedInSheet = false;
   if (existing && existing.inputJson) { try { existingInput = JSON.parse(existing.inputJson); } catch (e) { existingInput = null; } }
+  if (existing && existingInput) {
+    const m = mergeRecordIntoInput(existingInput, existing, c.places || []);
+    existingInput = m.input; editedInSheet = m.edited;
+  }
   return {
     cfg: c, budget: b.budget, laborBudget: b.laborBudget, monthBudget: c.monthBudget || b.monthBudget,
     opening, prevDate: prev ? prev.date : null, cumBefore: monthCumBefore(recs, key),
-    missing: missingDays(recs, key), existing: !!existing, existingInput,
+    missing: missingDays(recs, key), existing: !!existing, existingInput, editedInSheet,
   };
 }
 
@@ -701,5 +741,5 @@ function updateShareMenu() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { computeReport, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, STORES, REC_COLS };
+  module.exports = { computeReport, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }
