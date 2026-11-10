@@ -55,7 +55,7 @@ r = G.computeReport(c, { date: '2026-11-06', staff: 'テスト', sales: 136300, 
 near(r.net, 123909.09, '隣人 純売上（税抜）'); eq(Math.round(r.ach * 1000) / 10, 103.3, '隣人 達成率（税抜）');
 eq(Math.round(r.laborRate * 1000) / 10, 34.5, '隣人 人件費率（税抜）'); eq(r.unknown, 46, '隣人 不明（自動）');
 eq(r.counted, 208896, '隣人 現金合計'); eq(r.payOk, true, '隣人 内訳と売上');
-// 鰻川田（Uber Eatsはレジを通らないので売上に足す）
+// レジを通らないデリバリーを売上に足す計算（設定6行目に入れた場合。店舗名はテスト用）
 c = cfg({ store: '鰻川田', displayName: '鰻 川田', pays: ['現金', 'クレジット', 'PayPay', '電子マネー', 'QRコード決済', 'Uber Eats', 'Rocket Now'], outside: ['Uber Eats'], places: ['レジ', '金庫'], weather: 'あり' });
 r = G.computeReport(c, { date: '2026-11-06', staff: 'テスト', sales: 163986, lunchSales: 14182, lunchCust: 4, dinnerCust: 28, rep: 3, newc: 29, labor: 36400,
   pays: { 現金: 43670, クレジット: 108340, PayPay: 28370, 'Uber Eats': 14260 }, cashPlaces: { レジ: 50000, 金庫: 50000 }, weather: '晴れ', event: 'なし' },
