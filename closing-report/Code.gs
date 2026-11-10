@@ -123,30 +123,45 @@ function computeReport(cfg, input, ctx) {
   const dt = d ? new Date(d + 'T00:00:00') : null;
   const wd = dt ? '日月火水木金土'.charAt(dt.getDay()) : '';
   const dateLabel = dt ? `${dt.getMonth() + 1}/${dt.getDate()}(${wd})` : '';
+  // 項目（■）ごとに空行を入れ、1行に1つずつ並べる（LINEで読みやすくするため）
   const L = [];
-  L.push(`【閉店報告】${dateLabel} ${cfg.displayName || cfg.store}`);
-  if (cfg.weather === 'あり') L.push(`天気：${input.weather || '—'}／近隣イベント：${input.event || '—'}`);
-  L.push(budget > 0 ? `■売上 ${yen(net)}円（予算${yen(budget)}円／達成率${pct(ach)}）` : `■売上 ${yen(net)}円（予算未設定）`);
-  if (taxIn) L.push(`総売上（税込）${yen(num(input.sales) + outsideGross)}円`);
-  if (outsideGross > 0) L.push(`うちデリバリー ${outside.filter((k) => num(p[k]) > 0).map((k) => `${k}${yen(num(p[k]) / 1.08)}`).join('／')}円（税抜）`);
-  L.push(monthBudget > 0 ? `月間累計 ${yen(cum)}円（月予算の${pct(cum / monthBudget)}）` : `月間累計 ${yen(cum)}円`);
-  L.push(`■客数 ${cust}人（ランチ${lc}／ディナー${dc}）`);
-  L.push(`リピーター${rep}／新規${newc}／不明${Math.max(unknown, 0)}（リピーター率${pct(cust > 0 ? rep / cust : NaN)}）`);
-  L.push(laborBudget > 0
-    ? `■人件費 ${yen(labor)}円（予算${yen(laborBudget)}円／${pct(laborRate)}／${signed(laborDiff)}円 ${laborDiff >= 0 ? '予算内' : '予算オーバー'}）`
-    : `■人件費 ${yen(labor)}円（${pct(laborRate)}／予算未設定）`);
-  L.push(`■ランチ${cfg.lunchTime ? ' ' + cfg.lunchTime : ''} ${yen(lunchNet)}円／客単価${lc ? yen(lunchNet / lc) : '—'}円`);
-  L.push(`■ディナー${cfg.dinnerTime ? ' ' + cfg.dinnerTime : ''} ${yen(dinnerNet)}円／客単価${dc ? yen(dinnerNet / dc) : '—'}円`);
-  L.push(`■売上内訳 ${pays.filter((k) => num(p[k]) > 0).map((k) => `${k}${yen(num(p[k]))}`).join('／') || '—'}`);
-  const placeText = places.map((k) => `${k}${yen(num((input.cashPlaces || {})[k]))}`).join('＋');
-  L.push(`■現金 ${placeText}＝${yen(counted)}円／差異${hasOpening ? signed(diff) + '円' : '計算できません'}${hasOpening && !cashOk ? `（理由：${input.reason || '未記入'}）` : ''}`);
+  const block = (lines) => { if (L.length) L.push(''); lines.forEach((x) => L.push(x)); };
+  const head = [`【閉店報告】${dateLabel} ${cfg.displayName || cfg.store}`, `担当：${input.staff || '—'}`];
+  if (cfg.weather === 'あり') head.push(`天気：${input.weather || '—'}／近隣イベント：${input.event || '—'}`);
+  block(head);
+  const sales = ['■売上', `売上（税抜） ${yen(net)}円`];
+  sales.push(budget > 0 ? `予算 ${yen(budget)}円（達成率${pct(ach)}）` : '予算 未設定');
+  if (taxIn) sales.push(`総売上（税込） ${yen(num(input.sales) + outsideGross)}円`);
+  if (outsideGross > 0) sales.push(`うちデリバリー（税抜） ${outside.filter((k) => num(p[k]) > 0).map((k) => `${k} ${yen(num(p[k]) / 1.08)}円`).join('／')}`);
+  sales.push(monthBudget > 0 ? `月間累計 ${yen(cum)}円（月予算の${pct(cum / monthBudget)}）` : `月間累計 ${yen(cum)}円`);
+  block(sales);
+  block([
+    `■客数 ${cust}人`,
+    `ランチ ${lc}人／ディナー ${dc}人`,
+    `リピーター ${rep}人／新規 ${newc}人／不明 ${Math.max(unknown, 0)}人`,
+    `リピーター率 ${pct(cust > 0 ? rep / cust : NaN)}`,
+  ]);
+  block([
+    '■ランチ・ディナー',
+    `ランチ${cfg.lunchTime ? '（' + cfg.lunchTime + '）' : ''} ${yen(lunchNet)}円（客単価${lc ? yen(lunchNet / lc) : '—'}円）`,
+    `ディナー${cfg.dinnerTime ? '（' + cfg.dinnerTime + '）' : ''} ${yen(dinnerNet)}円（客単価${dc ? yen(dinnerNet / dc) : '—'}円）`,
+  ]);
+  block(laborBudget > 0
+    ? [`■人件費 ${yen(labor)}円`, `予算 ${yen(laborBudget)}円`, `人件費率 ${pct(laborRate)}（${laborDiff >= 0 ? `予算内・残り${yen(laborDiff)}円` : `予算より${yen(-laborDiff)}円オーバー`}）`]
+    : [`■人件費 ${yen(labor)}円`, `人件費率 ${pct(laborRate)}（予算未設定）`]);
+  const payLines = pays.filter((k) => num(p[k]) > 0).map((k) => `${k} ${yen(num(p[k]))}円`);
+  block(['■売上内訳'].concat(payLines.length ? payLines : ['—']));
+  const cash = ['■現金'].concat(places.map((k) => `${k} ${yen(num((input.cashPlaces || {})[k]))}円`));
+  cash.push(`合計 ${yen(counted)}円`);
+  cash.push(`差異 ${hasOpening ? signed(diff) + '円' : '計算できません'}`);
+  if (hasOpening && !cashOk) cash.push(`理由：${input.reason || '未記入'}`);
   if (num(input.deposit) > 0 || num(input.cashOut) > 0 || num(input.otherIn) > 0) {
-    L.push(`入金${yen(num(input.deposit))}／現金支出${yen(num(input.cashOut))}／その他入金${yen(num(input.otherIn))}`);
+    cash.push(`入金 ${yen(num(input.deposit))}円／現金支出 ${yen(num(input.cashOut))}円／その他入金 ${yen(num(input.otherIn))}円`);
   }
-  if ((cfg.checks || []).length) L.push(`■確認 ${(cfg.checks || []).map((c) => `${c} ${(input.checks || {})[c] ? 'OK' : '未'}`).join('／')}`);
-  if ((cfg.items || []).length) L.push(`■注力商品 ${(cfg.items || []).map((it) => `${it} ${num((input.items || {})[it])}個`).join('／')}`);
-  L.push(`担当：${input.staff || '—'}`);
-  if (cfg.analysisUrl) L.push(`営業分析表：${cfg.analysisUrl}`);
+  block(cash);
+  if ((cfg.checks || []).length) block(['■確認'].concat((cfg.checks || []).map((c) => `${c} ${(input.checks || {})[c] ? 'OK' : '未'}`)));
+  if ((cfg.items || []).length) block(['■注力商品'].concat((cfg.items || []).map((it) => `${it} ${num((input.items || {})[it])}個`)));
+  if (cfg.analysisUrl) block([`営業分析表：${cfg.analysisUrl}`]);
 
   return {
     net, grossInput, posNet, outsideGross, lunchNet, dinnerNet, cust, unknown, ach, cum, labor, laborRate, laborDiff,
