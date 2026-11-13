@@ -110,4 +110,20 @@ eq(mg.input.staff, 'A', 'ほかの入力はそのまま');
 mg = G.mergeRecordIntoInput({ pays: { 現金: 100 }, cashPlaces: { レジ: 60, 金庫: 40 } }, { cashSales: 100, counted: 100, place1: 60, place2: 40 }, ['レジ', '金庫']);
 eq(mg.edited, false, '直していなければ edited=false');
 
+// 払戻（駄目な隣人 11/13 の数字）：売上は払戻後、売上内訳は払戻前、現金売上は払戻を引く
+c = cfg({ store: '駄目な隣人', salesBasis: '税込', refund: true, pays: ['現金', 'クレジット', '電子マネー', 'Uber Eats', 'Rocket Now'], outside: ['Uber Eats', 'Rocket Now'], places: ['金庫（棒金含む）', '食券機の釣り銭'] });
+r = G.computeReport(c, { date: '2026-11-13', staff: '駒田', sales: 118100, refund: 1200, cashOut: 3163, pays: { 現金: 68700, クレジット: 50600, 'Uber Eats': 2336 },
+  cashPlaces: { '金庫（棒金含む）': 495481, '食券機の釣り銭': 21340 }, reason: '原因確認中' }, { budget: 120000, opening: 454384 });
+eq(r.cashSales, 67500, '払戻を引いた現金売上'); eq(Math.round(r.diff), -1900, '11/13の差異（払戻・買い物を直した後）');
+eq(r.payOk, true, '払戻を引くと売上内訳と売上が合う'); near(r.net, 109527, '11/13 純売上（食券機÷1.1＋Uber÷1.08）');
+eq(r.lineText.includes('払戻 −1,200円（現金売上は 67,500円）'), true, 'LINE文章に払戻');
+r = G.computeReport(Object.assign({}, c, { refund: false }), { sales: 118100, refund: 1200, pays: { 現金: 68700, クレジット: 50600 }, cashPlaces: { '金庫（棒金含む）': 1 } }, { opening: 1 });
+eq(r.cashSales, 68700, '払戻の欄がない店舗は払戻を使わない');
+eq(G.computeReport(c, { sales: 100, refund: 500, pays: { 現金: 100 }, cashPlaces: { '金庫（棒金含む）': 1 } }, { opening: 1 }).errors.some((e) => e.includes('払戻')), true, '払戻が現金より多ければエラー');
+mg = G.mergeRecordIntoInput({ pays: { 現金: 68700 }, refund: 1200, cashPlaces: { '金庫（棒金含む）': 495481, '食券機の釣り銭': 21340 } },
+  { cashSales: 67500, counted: 516821, place1: 495481, place2: 21340 }, ['金庫（棒金含む）', '食券機の釣り銭']);
+eq(mg.edited, false, '払戻がある日も、記録の現金売上（払戻後）と入力が合えば edited=false'); eq(mg.input.pays['現金'], 68700, '現金は払戻前のまま');
+mg = G.mergeRecordIntoInput({ pays: { 現金: 68700 }, refund: 1200, cashPlaces: {} }, { cashSales: 67000 }, []);
+eq(mg.input.pays['現金'], 68200, 'シートで現金売上を直したら、払戻前の現金に戻して反映');
+
 console.log(`OK: ${pass}件のテストに合格しました`);

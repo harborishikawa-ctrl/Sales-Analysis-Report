@@ -51,6 +51,9 @@ const SETTING_ROWS = [
   ['budgetCol', '営業分析表の売上予算の列', ['F', 'F', 'F']],
   ['laborBudgetCol', '営業分析表の人件費予算の列', ['T', 'V', 'T']],
   ['monthBudget', '今月の売上予算（空欄なら予算シートの合計）', ['', '', '']],
+  // ↓後から追加した行。「設定」シートにこの行がなければ、ここの初期値を使う
+  ['salesLabel', '売上の欄の名前（空欄なら標準の名前）', ['', 'SalesViewの「税込対象売上」をそのまま（払戻を引いた後。Uber Eats・Rocket Nowは足さない）', '']],
+  ['refund', '払戻の欄（あり／なし）', ['なし', 'あり', 'なし']],
 ];
 
 // ═══════════════════════════════════════════
@@ -93,13 +96,15 @@ function computeReport(cfg, input, ctx) {
   const payTotal = pays.reduce((a, k) => a + num(p[k]), 0);
   const inPos = pays.filter((k) => outside.indexOf(k) < 0).reduce((a, k) => a + num(p[k]), 0);
   const posGross = taxIn ? num(input.sales) : num(input.sales) * 1.1;
-  const payDiff = inPos - posGross;
+  // 払戻（食券機で現金で返した分）：売上内訳は払戻前、売上は払戻後の数字なので、払戻を引いて照合する
+  const refund = cfg.refund ? num(input.refund) : 0;
+  const payDiff = inPos - refund - posGross;
   const payOk = Math.abs(payDiff) <= Math.max(50, posGross * 0.005);
 
   // 現金
   const places = cfg.places || [];
   const counted = places.reduce((a, k) => a + num((input.cashPlaces || {})[k]), 0);
-  const cashSales = num(p['現金']);
+  const cashSales = num(p['現金']) - refund;
   const hasOpening = typeof ctx.opening === 'number' && isFinite(ctx.opening);
   const theory = hasOpening ? ctx.opening + cashSales + num(input.otherIn) - num(input.cashOut) - num(input.deposit) : NaN;
   const diff = hasOpening ? counted - theory : NaN;
@@ -115,7 +120,8 @@ function computeReport(cfg, input, ctx) {
   if (!hasOpening) warnings.push('前日の実際現金が記録されていないため、現金差異を計算できません。前日の報告を先に入れてください。');
   if (hasOpening && !cashOk && !String(input.reason || '').trim()) errors.push(`現金差異が${signed(diff)}円あります。理由を入れてください。`);
   if (hasOpening && Math.abs(diff) >= 10000) warnings.push(`現金差異が${signed(diff)}円と大きくなっています。開店時の現金（${yen(ctx.opening)}円）を閉店時の現金として入れていないか、入金する分まで数えていないか、確認してください。`);
-  if (!payOk) warnings.push(`売上内訳の合計（レジ分 ${yen(inPos)}円）が、売上（税込 ${yen(posGross)}円）と${signed(payDiff)}円ずれています。入力を確認してください。`);
+  if (!payOk) warnings.push(`売上内訳の合計（レジ分 ${yen(inPos - refund)}円${refund ? '・払戻を引いた後' : ''}）が、売上（税込 ${yen(posGross)}円）と${signed(payDiff)}円ずれています。入力を確認してください。`);
+  if (refund > num(p['現金'])) errors.push('払戻金額が、現金の売上より多くなっています。');
   if (budget <= 0) warnings.push('この日の予算が「予算」シートにありません。');
 
   // LINEの文章
@@ -150,6 +156,7 @@ function computeReport(cfg, input, ctx) {
     ? [`■人件費 ${yen(labor)}円`, `予算 ${yen(laborBudget)}円`, `人件費率 ${pct(laborRate)}（${laborDiff >= 0 ? `予算内・残り${yen(laborDiff)}円` : `予算より${yen(-laborDiff)}円オーバー`}）`]
     : [`■人件費 ${yen(labor)}円`, `人件費率 ${pct(laborRate)}（予算未設定）`]);
   const payLines = pays.filter((k) => num(p[k]) > 0).map((k) => `${k} ${yen(num(p[k]))}円`);
+  if (refund > 0) payLines.push(`払戻 −${yen(refund)}円（現金売上は ${yen(cashSales)}円）`);
   block(['■売上内訳'].concat(payLines.length ? payLines : ['—']));
   const cash = ['■現金'].concat(places.map((k) => `${k} ${yen(num((input.cashPlaces || {})[k]))}円`));
   cash.push(`合計 ${yen(counted)}円`);
@@ -165,7 +172,7 @@ function computeReport(cfg, input, ctx) {
 
   return {
     net, grossInput, posNet, outsideGross, lunchNet, dinnerNet, cust, unknown, ach, cum, labor, laborRate, laborDiff,
-    payTotal, inPos, posGross, payDiff, payOk, counted, cashSales, nonCash: grossInput - cashSales,
+    payTotal, inPos, posGross, payDiff, payOk, refund, counted, cashSales, nonCash: grossInput - cashSales,
     theory, diff, cashOk, hasOpening, bigDiff: hasOpening && Math.abs(diff) >= 10000, errors, warnings, lineText: L.join('\n'),
   };
 }
@@ -209,7 +216,9 @@ function mergeRecordIntoInput(input, rec, places) {
   out.cashPlaces = out.cashPlaces || {};
   let edited = false;
   const setIf = (cur, val, apply) => { if (n(cur) !== n(val)) { apply(isNum(val) ? val : ''); edited = true; } };
-  setIf(out.pays['現金'], rec.cashSales, (v) => { out.pays['現金'] = v; });
+  // 記録の現金売上は払戻を引いた後の数字なので、入力の「現金−払戻」と比べる
+  const refund = n(out.refund);
+  setIf(n(out.pays['現金']) - refund, rec.cashSales, (v) => { out.pays['現金'] = v === '' ? '' : v + refund; });
   setIf(out.cashOut, rec.cashOut, (v) => { out.cashOut = v; });
   setIf(out.deposit, rec.deposit, (v) => { out.deposit = v; });
   setIf(out.otherIn, rec.otherIn, (v) => { out.otherIn = v; });
@@ -367,7 +376,9 @@ function readConfigs(includePin) {
     const ci = header.indexOf(st);
     if (ci < 0) return;
     const raw = {};
-    SETTING_ROWS.forEach((row, i) => { raw[row[0]] = (v[i + 1] || [])[ci]; });
+    const si = STORES.indexOf(st);
+    // シートに行がない設定（後から追加した行）は、SETTING_ROWS の初期値を使う
+    SETTING_ROWS.forEach((row, i) => { raw[row[0]] = v[i + 1] ? v[i + 1][ci] : row[2][si]; });
     out[st] = {
       store: st, displayName: st === '鰻川田' ? '鰻 川田' : st === '四郎吉' ? 'とんかつ四郎吉' : st,
       salesBasis: String(raw.salesBasis || '税抜').trim(),
@@ -377,6 +388,7 @@ function readConfigs(includePin) {
       analysisUrl: String(raw.analysisUrl || '').trim(), budgetCol: String(raw.budgetCol || 'F').trim(),
       laborBudgetCol: String(raw.laborBudgetCol || '').trim(),
       monthBudget: typeof raw.monthBudget === 'number' ? raw.monthBudget : null,
+      salesLabel: String(raw.salesLabel || '').trim(), refund: String(raw.refund || 'なし').trim() === 'あり',
     };
     if (includePin) out[st].pin = String(raw.pin == null ? '' : raw.pin).trim();
   });
@@ -516,7 +528,7 @@ function apiSubmit(store, pin, input, overwrite) {
       dinnerNet: Math.round(res.dinnerNet), dinnerCust: Number(input.dinnerCust) || 0,
       rep: Number(input.rep) || 0, newc: Number(input.newc) || 0, unknown: res.unknown,
       labor: Number(input.labor) || 0, laborBudget: ctx.laborBudget || '', laborRate: isFinite(res.laborRate) ? res.laborRate : '',
-      pays: cfg.pays.map((k) => `${k}:${Number((input.pays || {})[k]) || 0}`).join(' '),
+      pays: cfg.pays.map((k) => `${k}:${Number((input.pays || {})[k]) || 0}`).join(' ') + (cfg.refund ? ` 払戻:${Number(input.refund) || 0}` : ''),
       delivery: Math.round(res.outsideGross) || '', reason: input.reason || '',
       items: cfg.items.map((k) => `${k}:${Number((input.items || {})[k]) || 0}`).join(' '),
       checks: cfg.checks.map((k) => `${k}:${(input.checks || {})[k] ? 'OK' : '未'}`).join(' '),

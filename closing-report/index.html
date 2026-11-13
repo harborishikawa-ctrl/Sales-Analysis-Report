@@ -160,7 +160,7 @@ function showLoginErr(m) { $('loginErr').textContent = m; $('loginErr').hidden =
 
 function blankInput(cfg, dateKey) {
   const o = { date: dateKey, staff: store_('staff_' + store) || '', sales: '', lunchSales: '', lunchCust: '', dinnerCust: '', rep: '', newc: '', labor: '',
-    pays: {}, cashPlaces: {}, cashOut: '', cashOutMemo: '', deposit: '', otherIn: '', memo: '', reason: '', items: {}, checks: {}, weather: '', event: '' };
+    pays: {}, refund: '', cashPlaces: {}, cashOut: '', cashOutMemo: '', deposit: '', otherIn: '', memo: '', reason: '', items: {}, checks: {}, weather: '', event: '' };
   return o;
 }
 
@@ -202,7 +202,7 @@ function renderForm() {
   h += `<section class="card"><h2><span class="n">0</span>担当者</h2><div class="grid">${txtField('staff', '名前', true)}
     ${c.weather === 'あり' ? txtField('weather', '天気') + txtField('event', '近隣イベント') : ''}</div></section>`;
   h += `<section class="card"><h2><span class="n">1</span>売上</h2><div class="grid">
-    ${numField('sales', taxIn ? '総売上（税込・食券機の数字）' : '純売上（税抜・レジの日報）', '円', true)}
+    ${numField('sales', c.salesLabel || (taxIn ? '総売上（税込・食券機の数字）' : '純売上（税抜・レジの日報）'), '円', true)}
     ${numField('lunchSales', 'ランチの売上' + (taxIn ? '（税込）' : ''), '円')}${numField('lunchCust', 'ランチの客数', '人')}
     <div class="f"><span style="font-size:13px;color:var(--sub)">ディナーの売上（自動）</span><div class="box" id="dinnerbox">—</div></div>
     ${numField('dinnerCust', 'ディナーの客数', '人')}
@@ -211,7 +211,8 @@ function renderForm() {
   </div><div id="a-sales"></div></section>`;
   h += `<section class="card"><h2><span class="n">2</span>お客様の内訳</h2><div class="grid">${numField('rep', 'リピーター', '人')}${numField('newc', '新規', '人')}</div><div id="a-cust"></div></section>`;
   h += `<section class="card"><h2><span class="n">3</span>人件費</h2><div class="grid">${numField('labor', '人件費の実績', '円', true)}</div><div id="a-labor"></div></section>`;
-  h += `<section class="card"><h2><span class="n">4</span>売上内訳（税込・日報の数字）</h2><div class="grid">${c.pays.map((k) => numField('pays.' + k, k, '円')).join('')}</div><div id="a-pay"></div></section>`;
+  h += `<section class="card"><h2><span class="n">4</span>売上内訳（税込・日報の数字）</h2><div class="grid">${c.pays.map((k) => numField('pays.' + k, k, '円')).join('')}
+    ${c.refund ? numField('refund', '払戻金額（SalesViewの数字をそのまま）', '円') + '<p class="hint full">現金は払戻を引く前の数字をそのまま入れてください。払戻の分は自動で現金から引きます。</p>' : ''}</div><div id="a-pay"></div></section>`;
   h += `<section class="card"><h2><span class="n">5</span>現金</h2>
     <div class="msg warn" style="margin:0">開店時の現金（前日の残高）：<b>${typeof ctx.opening === 'number' ? yen(ctx.opening) + '円' : '前日未入力'}</b><br>
       ※ここに入れるのは<b>閉店時に数えた現金</b>です。開店時の金額（レジの「釣銭準備金」）ではありません。</div>
@@ -241,7 +242,7 @@ function renderForm() {
       setPath(t.dataset.path, d === '' ? '' : Number(d));
     }
     if (t.dataset.path === 'staff') store_('staff_' + store, t.value);
-    if (/^cashPlaces\.|^deposit$|^cashOut$|^otherIn$|^pays\.現金$/.test(t.dataset.path)) bigOk = false;
+    if (/^cashPlaces\.|^deposit$|^cashOut$|^otherIn$|^refund$|^pays\.現金$/.test(t.dataset.path)) bigOk = false;
     calc(); saveDraft();
   }));
   $('form').querySelectorAll('input[data-check]').forEach((el) => el.addEventListener('change', (e) => { input.checks = input.checks || {}; input.checks[e.target.dataset.check] = e.target.checked; calc(); saveDraft(); }));
@@ -264,7 +265,7 @@ function calc() {
     : `<div class="autos"><div class="auto">不明（自動）<b>${r.unknown}人</b></div><div class="auto">リピーター率<b>${pct(r.cust ? (Number(input.rep) || 0) / r.cust : NaN)}</b></div></div>`;
   $('a-labor').innerHTML = `<div class="autos"><div class="auto">予算<b>${ctx.laborBudget ? yen(ctx.laborBudget) + '円' : '未設定'}</b></div><div class="auto">人件費率<b>${pct(r.laborRate)}</b></div>
     <div class="auto" style="grid-column:1/-1">予算差額<b>${ctx.laborBudget ? `${signed(r.laborDiff)}円<span class="pill ${r.laborDiff >= 0 ? 'good' : 'bad'}">${r.laborDiff >= 0 ? '予算内' : '予算オーバー'}</span>` : '—'}</b></div></div>`;
-  $('a-pay').innerHTML = `<div class="autos"><div class="auto">内訳の合計<b>${yen(r.payTotal)}円</b></div><div class="auto">売上（税込）<b>${yen(r.posGross)}円</b></div></div>`
+  $('a-pay').innerHTML = `<div class="autos"><div class="auto">内訳の合計${(ctx.cfg.outside || []).length ? '（デリバリー除く）' : ''}${r.refund ? '（払戻後）' : ''}<b>${yen(r.inPos - r.refund)}円</b></div><div class="auto">売上（税込）<b>${yen(r.posGross)}円</b></div></div>`
     + (r.payOk ? '<div class="msg good">内訳と売上が合っています。</div>' : `<div class="msg warn">内訳（レジ分）が売上より${signed(r.payDiff)}円ずれています。</div>`);
   $('a-cash').innerHTML = `<div class="autos">
     <div class="auto">開店時の現金（前日の残高）<b>${r.hasOpening ? yen(ctx.opening) + '円' : '前日未入力'}</b></div>
