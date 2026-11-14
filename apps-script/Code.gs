@@ -1,10 +1,11 @@
 /**
- * 週次報告ツール（とんかつ四郎吉）
+ * 週次報告ツール（3店舗まとめ版：四郎吉・駄目な隣人・鰻川田）
  *
- * 営業分析表（月ごとのファイル）の数字を集計し、
- * 本部の「週間マネジメント報告書」の決まった欄に書き込む。
+ * 3店舗の営業分析表（月ごとのファイル）の数字を集計し、
+ * 各店舗の本部の「週間マネジメント報告書」の決まった欄に書き込む。
+ * 書き込む週は、本部の報告書の報告期間から自動で選ぶ。
  *
- * 流れ：メニュー「週次報告」→「① 集計する」→ 集計結果を確認 →「② 本部の報告書に書き込む」
+ * 流れ：メニュー「週次報告」→「① 3店舗まとめて集計する」→ 集計結果を確認 →「② 3店舗まとめて本部の報告書に書き込む」
  *
  * 本部の報告書は、決まった欄に値を入れるだけで、行・列・書式・数式には触れない。
  * APIキーや個人情報はコードに書かない（リンクはすべて「設定」シートに入力する）。
@@ -459,14 +460,27 @@ function fmtValue(v) {
   return v === '' || v == null ? '（空欄）' : String(v);
 }
 
+/**
+ * 書き込む週を決める。periods：[{ week: '1週目', start: 'yyyy-MM-dd', end: 'yyyy-MM-dd' }]（報告期間が空欄の週は除いておく）
+ * 報告期間の終わりが今日まで（今日を含む）の週のうち、いちばん新しい週を選ぶ。なければ null。
+ */
+function pickWeek(periods, todayKey) {
+  const done = periods.filter((p) => p.start && p.end && p.end <= todayKey);
+  if (!done.length) return null;
+  return done.reduce((a, b) => (b.end > a.end ? b : a));
+}
+
 // ═══════════════════════════════════════════
 // ここから下は Googleスプレッドシートを操作する部分
 // ═══════════════════════════════════════════
 
+const STORE_ORDER = ['四郎吉', '駄目な隣人', '鰻川田'];
+const AUTO_WEEK = '自動';
+
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('週次報告')
-    .addItem('① 集計する（本部の報告書にはまだ書き込みません）', 'runAggregate')
-    .addItem('② 本部の報告書に書き込む', 'runWrite')
+    .addItem('① 3店舗まとめて集計する（本部の報告書にはまだ書き込みません）', 'runAggregate')
+    .addItem('② 3店舗まとめて本部の報告書に書き込む', 'runWrite')
     .addSeparator()
     .addItem('初期設定（シートを作る）', 'setup')
     .addToUi();
@@ -483,23 +497,27 @@ function setup() {
   const s = get('設定');
   if (!s.getRange('A1').getValue()) {
     s.getRange('A1').setValue('設定（月に1回、リンクを貼り替えてください）').setFontWeight('bold');
-    s.getRange('A3:A7').setValues([['店舗名'], ['営業分析表（今月）のリンク'], ['営業分析表（先月）のリンク'], ['本部の週間マネジメント報告書のリンク'], ['（説明）']]);
-    s.getRange('B3').setValue('四郎吉');
-    s.getRange('B7').setValue('先月のリンクは、1週目の「先月の実際原価率」「先月客単価」を出すときだけ使います。');
-    s.getRange('B3:B6').setBackground(COLOR_INPUT);
-    s.setColumnWidth(1, 260); s.setColumnWidth(2, 520);
+    s.getRange(3, 1, 1, 4).setValues([['店舗名'].concat(STORE_ORDER)]).setFontWeight('bold');
+    s.getRange('B3:D3').setBackground(COLOR_AUTO);
+    s.getRange('A4:A6').setValues([['営業分析表（今月）のリンク'], ['営業分析表（先月）のリンク'], ['本部の週間マネジメント報告書のリンク']]);
+    s.getRange('B4:D6').setBackground(COLOR_INPUT);
+    s.getRange('A8:A10').setValues([
+      ['・黄色のセルにリンクを貼ってください。リンクが空欄の店舗は集計しません。'],
+      ['・先月のリンクは、1週目の「先月の実際原価率」「先月客単価」と、四郎吉の月初の現金差異のチェックに使います。'],
+      ['・本部の報告書は、Googleスプレッドシートに変換したもののリンクを貼ってください（Excelのままでは書き込めません）。'],
+    ]);
+    s.setColumnWidth(1, 260); s.setColumnWidth(2, 300); s.setColumnWidth(3, 300); s.setColumnWidth(4, 300);
   }
 
   const r = get('実行');
   if (!r.getRange('A1').getValue()) {
     r.getRange('A1').setValue('実行（毎週）').setFontWeight('bold');
-    r.getRange('A3:A5').setValues([['書き込む週'], ['開始日'], ['終了日']]);
-    r.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(WEEK_SHEETS, true).build()).setValue('1週目');
-    r.getRange('B4:B5').setDataValidation(SpreadsheetApp.newDataValidation().requireDate().build()).setNumberFormat('yyyy/mm/dd');
-    r.getRange('B3:B5').setBackground(COLOR_INPUT);
-    r.getRange('C4').setValue('空欄のときは、本部の報告書のその週の「報告期間」を使います。');
-    r.getRange('A7').setValue('手順：メニュー「週次報告」→「① 集計する」→「集計結果」シートを確認 →「② 本部の報告書に書き込む」');
-    r.setColumnWidth(1, 160); r.setColumnWidth(2, 160);
+    r.getRange('A3').setValue('書き込む週');
+    r.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList([AUTO_WEEK].concat(WEEK_SHEETS), true).build())
+      .setValue(AUTO_WEEK).setBackground(COLOR_INPUT);
+    r.getRange('C3').setValue('ふだんは「自動」のままにしてください。本部の報告書で、報告期間が今日までに終わった週のうち、いちばん新しい週を使います。');
+    r.getRange('A5').setValue('手順：メニュー「週次報告」→「① 3店舗まとめて集計する」→「集計結果」「チェック結果」を確認 →「② 3店舗まとめて本部の報告書に書き込む」');
+    r.setColumnWidth(1, 160); r.setColumnWidth(2, 120);
   }
 
   get('集計結果');
@@ -507,48 +525,57 @@ function setup() {
 
   const h = get('使い方');
   if (!h.getRange('A1').getValue()) {
-    h.getRange('A1:A12').setValues([
+    const lines = [
       ['使い方'],
-      ['1. 「設定」シートに、今月の営業分析表・先月の営業分析表・本部の報告書のリンクを貼る（月に1回）'],
-      ['2. 「実行」シートで、書き込む週を選ぶ。期間を変えたいときだけ開始日・終了日を入れる（同じ月の中で）'],
-      ['3. メニュー「週次報告」→「① 集計する」を押す'],
-      ['4. 「チェック結果」で営業分析表の入力ミスを確認する'],
-      ['5. 「集計結果」で書き込む値を確認する（黄色＝上書きになる欄）'],
-      ['6. メニュー「週次報告」→「② 本部の報告書に書き込む」を押す'],
+      ['1. 「設定」シートに、3店舗の今月の営業分析表・先月の営業分析表・本部の報告書のリンクを貼る（月に1回）'],
+      ['2. メニュー「週次報告」→「① 3店舗まとめて集計する」を押す（書き込む週は自動で選びます）'],
+      ['3. 「集計結果」の一番上の表で、3店舗の週・期間・件数を確認する'],
+      ['4. 「チェック結果」で営業分析表の入力ミスを確認する（店舗ごとに表示）'],
+      ['5. 「集計結果」の店舗ごとの表で、書き込む値を確認する（黄色＝上書きになる欄）'],
+      ['6. メニュー「週次報告」→「② 3店舗まとめて本部の報告書に書き込む」を押す'],
       ['7. 本部の報告書で、手入力の欄（口コミ・SNS・施策・振り返りなど）を書いて、リンクを提出する'],
       [''],
+      ['・1週目を書き直したいときなど、特定の週にしたいときだけ「実行」シートで週を選んでください。終わったら「自動」に戻してください。'],
       ['・仕入は、営業分析表の仕入欄ではなく、FOOD・DRINK・消耗品シートの合計を使います。'],
-      ['・本部の報告書で数式が入っている欄には書き込みません。行・列・書式にも触れません。'],
+      ['・本部の報告書で数式が入っている欄には書き込みません。行・列・書式・報告期間の欄にも触れません。'],
       ['・黄色のセルが入力するセル、青のセルは自動で表示されるセルです。'],
-    ]);
+    ];
+    h.getRange(1, 1, lines.length, 1).setValues(lines);
     h.getRange('A1').setFontWeight('bold');
     h.setColumnWidth(1, 900);
   }
-  SpreadsheetApp.getUi().alert('初期設定が終わりました。「設定」シートにリンクを入力してください。');
+  SpreadsheetApp.getUi().alert('初期設定が終わりました。「設定」シートに3店舗のリンクを入力してください。');
 }
 
+/** 「設定」「実行」シートを読む。リンクが空欄の店舗は stores に入れない */
 function readSettings() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const s = ss.getSheetByName('設定');
   const r = ss.getSheetByName('実行');
   if (!s || !r) throw new Error('「設定」「実行」シートがありません。メニュー「週次報告」→「初期設定」を先に実行してください。');
-  const store = String(s.getRange('B3').getValue()).trim();
-  const settings = {
-    store,
-    analysisUrl: String(s.getRange('B4').getValue()).trim(),
-    prevAnalysisUrl: String(s.getRange('B5').getValue()).trim(),
-    hqUrl: String(s.getRange('B6').getValue()).trim(),
-    week: String(r.getRange('B3').getValue()).trim(),
-    start: r.getRange('B4').getValue(),
-    end: r.getRange('B5').getValue(),
-  };
-  const found = findLayout(store);
-  if (!found) throw new Error(`店舗名「${store}」の設定がありません。「設定」シートの店舗名を、${Object.keys(STORE_LAYOUTS).join('・')}のどれかにしてください。`);
-  settings.store = found.key;
-  if (!settings.analysisUrl) throw new Error('「設定」シートに、今月の営業分析表のリンクを入力してください。');
-  if (!settings.hqUrl) throw new Error('「設定」シートに、本部の報告書のリンクを入力してください。');
-  if (WEEK_SHEETS.indexOf(settings.week) < 0) throw new Error('「実行」シートで、書き込む週（1週目〜5週目）を選んでください。');
-  return settings;
+  const grid = s.getRange('B3:D6').getValues();
+  const stores = [];
+  const skipped = [];
+  for (let c = 0; c < 3; c++) {
+    const name = String(grid[0][c]).trim();
+    if (!name) continue;
+    const found = findLayout(name);
+    if (!found) throw new Error(`「設定」シートの店舗名「${name}」の設定がありません。${Object.keys(STORE_LAYOUTS).join('・')}のどれかにしてください。`);
+    const st = {
+      store: found.key,
+      analysisUrl: String(grid[1][c]).trim(),
+      prevAnalysisUrl: String(grid[2][c]).trim(),
+      hqUrl: String(grid[3][c]).trim(),
+    };
+    if (!st.analysisUrl && !st.hqUrl) { skipped.push(`${st.store}（リンクが空欄）`); continue; }
+    if (!st.analysisUrl) throw new Error(`「設定」シートに、${st.store}の今月の営業分析表のリンクを入力してください。`);
+    if (!st.hqUrl) throw new Error(`「設定」シートに、${st.store}の本部の報告書のリンクを入力してください。`);
+    stores.push(st);
+  }
+  if (!stores.length) throw new Error('「設定」シートにリンクが入っている店舗がありません。');
+  let week = String(r.getRange('B3').getValue()).trim() || AUTO_WEEK;
+  if (week !== AUTO_WEEK && WEEK_SHEETS.indexOf(week) < 0) throw new Error('「実行」シートの書き込む週を、「自動」か「1週目」〜「5週目」にしてください。');
+  return { stores, skipped, week };
 }
 
 function fileIdFromUrl(url) {
@@ -631,171 +658,255 @@ function loadAnalysis(url, layout, opts) {
   });
 }
 
-/** ① 集計する */
+/** 本部の報告書から、各週の報告期間（H5〜K5）を読む */
+function readHqPeriods(hqSs) {
+  const out = [];
+  WEEK_SHEETS.forEach((w) => {
+    const sh = hqSs.getSheetByName(w);
+    if (!sh) return;
+    const v = sh.getRange('H5:K5').getValues()[0];
+    out.push({ week: w, start: v[0] instanceof Date ? dateKey(v[0]) : '', end: v[3] instanceof Date ? dateKey(v[3]) : '' });
+  });
+  return out;
+}
+
+/**
+ * 1店舗分を集計して、書き込み計画をつくる（画面には何も表示しない。自動実行でも使えるようにするため）
+ * weekChoice：'自動' または '1週目'〜'5週目'。todayKey：'yyyy-MM-dd'
+ */
+function collectStore(st, weekChoice, todayKey) {
+  const layout = findLayout(st.store).layout;
+  const notes = [];
+
+  // 本部の報告書：書き込む週を決めて、その週のシートの今の値・数式を読む
+  const hqSs = SpreadsheetApp.openByUrl(st.hqUrl);
+  const periods = readHqPeriods(hqSs);
+  let week = weekChoice;
+  if (weekChoice === AUTO_WEEK) {
+    const picked = pickWeek(periods, todayKey);
+    if (!picked) throw new Error(`本部の報告書に、報告期間が今日（${todayKey}）までに終わった週がありません。報告期間の欄か、設定のリンク（今月の報告書か）を確認してください。`);
+    week = picked.week;
+  }
+  const hqSheet = hqSs.getSheetByName(week);
+  if (!hqSheet) throw new Error(`本部の報告書に「${week}」シートがありません。`);
+  const hqRange = hqSheet.getRange('A1:L75');
+  const hqValues = hqRange.getValues();
+  const hqFormulas = hqRange.getFormulas();
+  const hqStart = hqValues[4][7], hqEnd = hqValues[4][10]; // H5, K5
+  if (!(hqStart instanceof Date) || !(hqEnd instanceof Date)) throw new Error(`本部の報告書の「${week}」の報告期間（H5・K5）が空欄です。`);
+  const sKey = dateKey(hqStart), eKey = dateKey(hqEnd);
+  if (eKey > todayKey) notes.push(`「${week}」の報告期間は${eKey}までで、まだ終わっていません。途中までの数字です。`);
+
+  // 先月の営業分析表：1週目の先月の数字と、現金管理の列がある店舗の月初チェックだけに使う（それ以外は読まない）
+  const needPrev = st.prevAnalysisUrl && (week === '1週目' || layout.cols.cashDiff);
+  const prev = needPrev ? loadAnalysis(st.prevAnalysisUrl, layout) : null;
+  const prevLastDay = prev && prev.days.length ? prev.days[prev.days.length - 1] : null;
+  const prevLastRegister = prevLastDay && isNumber(prevLastDay.register) ? prevLastDay.register : null;
+
+  const an = loadAnalysis(st.analysisUrl, layout, { prevLastRegister });
+  const periodMsgs = validatePeriod(sKey, eKey, an.days);
+  if (periodMsgs.length) throw new Error(periodMsgs.join('\n'));
+
+  const agg = aggregate(an.days, an.purchaseByDate, sKey, eKey, layout);
+  const values = Object.assign({}, agg.values);
+  let items = HQ_ITEMS_ALL_WEEKS.slice();
+
+  if (week === '1週目') {
+    items = items.concat(HQ_ITEMS_WEEK1);
+    Object.assign(values, monthFigures(an.days));
+    if (values.prevYearMonthSales === null) notes.push('前年同月売上：営業分析表の前年売上（D列）が空欄のため、書き込みません。');
+    if (prev) {
+      const invEnd = prev.inventory ? prev.inventory.total : null;
+      const pm = prevMonthFigures(prev.days, prev.purchaseByDate, prev.prevInventory, invEnd, layout);
+      Object.assign(values, pm);
+      notes.push(`先月の実際原価率：（月初棚卸 ${round0(num(pm.detail.prevInventoryStart))} ＋ 仕入 ${round0(pm.detail.purchase)} − 月末棚卸 ${round0(num(invEnd))}）÷ 売上 ${round0(pm.detail.sales)}。月末棚卸は単価×個数で計算し直した値です。`);
+    } else {
+      notes.push('先月の営業分析表のリンクがないため、先月の実際原価率・先月客単価は書き込みません。');
+    }
+  }
+
+  // 書き込み計画をつくる
+  const plan = items.map((it) => {
+    const p = parseA1(it.cell);
+    const lp = parseA1(it.label.cell);
+    const current = hqValues[p.row][p.col];
+    const formula = hqFormulas[p.row][p.col];
+    const labelOk = normText(hqValues[lp.row][lp.col]) === normText(it.label.text);
+    const value = values[it.key];
+    let status;
+    if (!labelOk) status = '見出しが違うため書き込まない';
+    else if (formula) status = '数式の欄のため書き込まない';
+    else if (value === null || value === undefined) status = '値がないため書き込まない';
+    else if (current === '' || current === null) status = '書き込む';
+    else if (current === value) status = '同じ値（変更なし）';
+    else status = '上書きする';
+    return { name: it.name, cell: it.cell, label: it.label, current, value, status };
+  });
+
+  return { store: st.store, hqUrl: st.hqUrl, week, sKey, eKey, an, agg, plan, notes };
+}
+
+function planPropKey(store) { return `${PLAN_KEY}:${store}`; }
+
+function clearPlans() {
+  const props = PropertiesService.getDocumentProperties();
+  STORE_ORDER.forEach((s) => props.deleteProperty(planPropKey(s)));
+  props.deleteProperty(PLAN_KEY);
+}
+
+/** ① 3店舗まとめて集計する */
 function runAggregate() {
   const ui = SpreadsheetApp.getUi();
   try {
-    const st = readSettings();
-    const layout = findLayout(st.store).layout;
-
-    // 本部の報告書：書き込む週のシートと、今入っている値・数式を読む
-    const hqSs = SpreadsheetApp.openByUrl(st.hqUrl);
-    const hqSheet = hqSs.getSheetByName(st.week);
-    if (!hqSheet) throw new Error(`本部の報告書に「${st.week}」シートがありません。`);
-    const hqRange = hqSheet.getRange('A1:L75');
-    const hqValues = hqRange.getValues();
-    const hqFormulas = hqRange.getFormulas();
-    const hqStart = hqValues[4][7], hqEnd = hqValues[4][10]; // H5, K5
-
-    const start = st.start instanceof Date ? st.start : hqStart;
-    const end = st.end instanceof Date ? st.end : hqEnd;
-    if (!(start instanceof Date) || !(end instanceof Date)) throw new Error('報告期間が分かりません。「実行」シートに開始日と終了日を入れてください。');
-    const sKey = dateKey(start), eKey = dateKey(end);
-
-    // 先月の営業分析表（あれば）：月初の現金差異のチェックと、1週目の先月の数字に使う。先月分の入力チェックは表示しない
-    const prev = st.prevAnalysisUrl ? loadAnalysis(st.prevAnalysisUrl, layout) : null;
-    const prevLastDay = prev && prev.days.length ? prev.days[prev.days.length - 1] : null;
-    const prevLastRegister = prevLastDay && isNumber(prevLastDay.register) ? prevLastDay.register : null;
-
-    const an = loadAnalysis(st.analysisUrl, layout, { prevLastRegister });
-    const periodMsgs = validatePeriod(sKey, eKey, an.days);
-    if (periodMsgs.length) throw new Error(periodMsgs.join('\n'));
-
-    const agg = aggregate(an.days, an.purchaseByDate, sKey, eKey, layout);
-    const values = Object.assign({}, agg.values);
-    let items = HQ_ITEMS_ALL_WEEKS.slice();
-    const notes = [];
-
-    if (st.week === '1週目') {
-      items = items.concat(HQ_ITEMS_WEEK1);
-      Object.assign(values, monthFigures(an.days));
-      if (values.prevYearMonthSales === null) notes.push('前年同月売上：営業分析表の前年売上（D列）が空欄のため、書き込みません。');
-      if (prev) {
-        const invEnd = prev.inventory ? prev.inventory.total : null;
-        const pm = prevMonthFigures(prev.days, prev.purchaseByDate, prev.prevInventory, invEnd, layout);
-        Object.assign(values, pm);
-        notes.push(`先月の実際原価率：（月初棚卸 ${round0(num(pm.detail.prevInventoryStart))} ＋ 仕入 ${round0(pm.detail.purchase)} − 月末棚卸 ${round0(num(invEnd))}）÷ 売上 ${round0(pm.detail.sales)}。月末棚卸は単価×個数で計算し直した値です。`);
-      } else {
-        notes.push('先月の営業分析表のリンクがないため、先月の実際原価率・先月客単価は書き込みません。');
+    const cfg = readSettings();
+    const todayKey = dateKey(new Date());
+    clearPlans();
+    const results = cfg.stores.map((st) => {
+      try {
+        return collectStore(st, cfg.week, todayKey);
+      } catch (e) {
+        return { store: st.store, error: e.message };
       }
-    }
-
-    if (dateKey(hqStart instanceof Date ? hqStart : start) !== sKey || dateKey(hqEnd instanceof Date ? hqEnd : end) !== eKey) {
-      notes.push(`指定した期間（${sKey}〜${eKey}）が、本部の報告書の報告期間（${hqStart instanceof Date ? dateKey(hqStart) : '空欄'}〜${hqEnd instanceof Date ? dateKey(hqEnd) : '空欄'}）と違います。報告期間の欄はこのツールでは変更しません。`);
-    }
-
-    // 書き込み計画をつくる
-    const plan = items.map((it) => {
-      const p = parseA1(it.cell);
-      const lp = parseA1(it.label.cell);
-      const current = hqValues[p.row][p.col];
-      const formula = hqFormulas[p.row][p.col];
-      const labelOk = normText(hqValues[lp.row][lp.col]) === normText(it.label.text);
-      const value = values[it.key];
-      let status;
-      if (!labelOk) status = '見出しが違うため書き込まない';
-      else if (formula) status = '数式の欄のため書き込まない';
-      else if (value === null || value === undefined) status = '値がないため書き込まない';
-      else if (current === '' || current === null) status = '書き込む';
-      else if (current === value) status = '同じ値（変更なし）';
-      else status = '上書きする';
-      return { name: it.name, cell: it.cell, label: it.label, current, value, status };
     });
 
-    writeResultSheet(st, sKey, eKey, an, agg, plan, notes);
-    writeCheckSheet(an.issues);
+    const props = PropertiesService.getDocumentProperties();
+    results.forEach((r) => {
+      if (r.error) return;
+      props.setProperty(planPropKey(r.store), JSON.stringify({
+        store: r.store, hqUrl: r.hqUrl, week: r.week, start: r.sKey, end: r.eKey, createdAt: new Date().toISOString(),
+        items: r.plan.filter((x) => x.status === '書き込む' || x.status === '上書きする')
+          .map((x) => ({ cell: x.cell, label: x.label, value: x.value, name: x.name })),
+      }));
+    });
 
-    PropertiesService.getDocumentProperties().setProperty(PLAN_KEY, JSON.stringify({
-      hqUrl: st.hqUrl, week: st.week, start: sKey, end: eKey, createdAt: new Date().toISOString(),
-      items: plan.filter((x) => x.status === '書き込む' || x.status === '上書きする')
-        .map((x) => ({ cell: x.cell, label: x.label, value: x.value, name: x.name })),
-    }));
+    writeResultSheet(results, cfg);
+    writeCheckSheet(results);
 
-    const ow = plan.filter((x) => x.status === '上書きする').length;
-    const wr = plan.filter((x) => x.status === '書き込む').length;
-    ui.alert(`集計しました（${sKey}〜${eKey}、${agg.period.days}日間）。\n\n書き込む欄：${wr}か所／上書きする欄：${ow}か所\n営業分析表の確認事項：${an.issues.length}件\n\n「集計結果」「チェック結果」シートを確認してから、「② 本部の報告書に書き込む」を押してください。`);
+    const lines = results.map((r) => {
+      if (r.error) return `✖ ${r.store}：集計できませんでした（「集計結果」に理由があります）`;
+      const wr = r.plan.filter((x) => x.status === '書き込む').length;
+      const ow = r.plan.filter((x) => x.status === '上書きする').length;
+      return `${r.store}：${r.week}（${r.sKey.slice(5)}〜${r.eKey.slice(5)}）書き込む${wr}・上書き${ow}・確認事項${r.an.issues.length}件`;
+    });
+    if (cfg.skipped.length) lines.push(`集計しなかった店舗：${cfg.skipped.join('、')}`);
+    ui.alert(`集計しました。\n\n${lines.join('\n')}\n\n「集計結果」「チェック結果」シートを確認してから、「② 3店舗まとめて本部の報告書に書き込む」を押してください。`);
   } catch (e) {
     ui.alert(`集計できませんでした。\n\n${e.message}`);
   }
 }
 
-/** ② 本部の報告書に書き込む */
+/** ② 3店舗まとめて本部の報告書に書き込む */
 function runWrite() {
   const ui = SpreadsheetApp.getUi();
   try {
-    const raw = PropertiesService.getDocumentProperties().getProperty(PLAN_KEY);
-    if (!raw) throw new Error('先に「① 集計する」を実行してください。');
-    const plan = JSON.parse(raw);
-    const st = readSettings();
-    if (st.hqUrl !== plan.hqUrl || st.week !== plan.week) throw new Error('集計した後に「設定」か「実行」シートが変わっています。もう一度「① 集計する」を実行してください。');
-    if (!plan.items.length) { ui.alert('書き込む欄がありません。'); return; }
+    const props = PropertiesService.getDocumentProperties();
+    const plans = STORE_ORDER.map((s) => props.getProperty(planPropKey(s))).filter((x) => x).map((x) => JSON.parse(x));
+    if (!plans.length) throw new Error('先に「① 3店舗まとめて集計する」を実行してください。');
+    const cfg = readSettings();
+    plans.forEach((p) => {
+      const st = cfg.stores.find((x) => x.store === p.store);
+      if (!st || st.hqUrl !== p.hqUrl) throw new Error(`集計した後に「設定」シートの${p.store}のリンクが変わっています。もう一度「① 集計する」を実行してください。`);
+      if (cfg.week !== AUTO_WEEK && cfg.week !== p.week) throw new Error('集計した後に「実行」シートの週が変わっています。もう一度「① 集計する」を実行してください。');
+    });
+    const targets = plans.filter((p) => p.items.length);
+    if (!targets.length) { ui.alert('書き込む欄がありません（すべて同じ値か、書き込まない欄です）。'); return; }
 
-    const ok = ui.alert('確認', `本部の報告書の「${plan.week}」に、${plan.items.length}か所を書き込みます（期間：${plan.start}〜${plan.end}）。\nよろしいですか？`, ui.ButtonSet.YES_NO);
+    const summary = targets.map((p) => `・${p.store}：${p.week}（${p.start}〜${p.end}）に${p.items.length}か所`).join('\n');
+    const ok = ui.alert('確認', `本部の報告書に書き込みます。\n\n${summary}\n\nよろしいですか？`, ui.ButtonSet.YES_NO);
     if (ok !== ui.Button.YES) return;
 
-    const sheet = SpreadsheetApp.openByUrl(plan.hqUrl).getSheetByName(plan.week);
-    const skipped = [];
-    let written = 0;
-    plan.items.forEach((it) => {
-      if (normText(sheet.getRange(it.label.cell).getValue()) !== normText(it.label.text)) { skipped.push(`${it.cell}（見出しが変わっています）`); return; }
-      const target = sheet.getRange(it.cell);
-      if (target.getFormula()) { skipped.push(`${it.cell}（数式が入っています）`); return; }
-      target.setValue(it.value);
-      written++;
+    const done = [];
+    targets.forEach((p) => {
+      try {
+        const sheet = SpreadsheetApp.openByUrl(p.hqUrl).getSheetByName(p.week);
+        if (!sheet) throw new Error(`「${p.week}」シートがありません`);
+        const skipped = [];
+        let written = 0;
+        p.items.forEach((it) => {
+          if (normText(sheet.getRange(it.label.cell).getValue()) !== normText(it.label.text)) { skipped.push(`${it.cell}（見出しが変わっています）`); return; }
+          const target = sheet.getRange(it.cell);
+          if (target.getFormula()) { skipped.push(`${it.cell}（数式が入っています）`); return; }
+          target.setValue(it.value);
+          written++;
+        });
+        props.deleteProperty(planPropKey(p.store));
+        done.push(`・${p.store}：${written}か所を書き込みました${skipped.length ? `（書き込まなかった欄：${skipped.join('、')}）` : ''}`);
+      } catch (e) {
+        done.push(`✖ ${p.store}：書き込めませんでした（${e.message}）`);
+      }
     });
 
     const res = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('集計結果');
-    if (res) res.getRange('B3').setValue(`書き込み済み：${Utilities.formatDate(new Date(), tz(), 'yyyy/MM/dd HH:mm')}（${written}か所）`);
-    PropertiesService.getDocumentProperties().deleteProperty(PLAN_KEY);
-    ui.alert(`${written}か所を書き込みました。${skipped.length ? `\n書き込まなかった欄：${skipped.join('、')}` : ''}\n\n手入力の欄を記入して、リンクを提出してください。`);
+    if (res) res.getRange('B3').setValue(`書き込み済み：${Utilities.formatDate(new Date(), tz(), 'yyyy/MM/dd HH:mm')}`);
+    ui.alert(`${done.join('\n')}\n\n本部の報告書で手入力の欄を記入して、リンクを提出してください。`);
   } catch (e) {
     ui.alert(`書き込めませんでした。\n\n${e.message}`);
   }
 }
 
-function writeResultSheet(st, sKey, eKey, an, agg, plan, notes) {
+function writeResultSheet(results, cfg) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName('集計結果') || ss.insertSheet('集計結果');
   sh.clear();
-  const rows = [
-    ['集計結果', ''],
-    ['集計日時', Utilities.formatDate(new Date(), tz(), 'yyyy/MM/dd HH:mm')],
-    ['状態', 'まだ書き込んでいません'],
-    ['店舗／週', `${st.store}／${st.week}`],
-    ['期間', `${sKey}〜${eKey}（${agg.period.days}日間）／累計は${sKey.slice(0, 8)}01〜${eKey}`],
-    ['営業分析表', an.fileName],
-    ['', ''],
-  ];
-  sh.getRange(1, 1, rows.length, 2).setValues(rows);
-  sh.getRange('A1').setFontWeight('bold');
+  const W = 7;
+  const pad = (row) => row.concat(Array(W - row.length).fill(''));
+  const out = [];       // 書き込む行
+  const styles = [];    // { row, kind }
+  const add = (row, kind) => { out.push(pad(row)); if (kind) styles.push({ row: out.length, kind }); };
 
-  const head = [['項目', 'セル', '本部の報告書の今の値', '書き込む値', '状態']];
-  const body = plan.map((p) => [p.name, p.cell, fmtValue(p.current), fmtValue(p.value), p.status]);
-  const top = rows.length + 1;
-  sh.getRange(top, 1, 1, 5).setValues(head).setFontWeight('bold');
-  sh.getRange(top + 1, 1, body.length, 5).setValues(body).setBackground(COLOR_AUTO);
-  body.forEach((b, i) => { if (b[4] === '上書きする') sh.getRange(top + 1 + i, 1, 1, 5).setBackground(COLOR_INPUT); });
+  add(['集計結果'], 'title');
+  add(['集計日時', Utilities.formatDate(new Date(), tz(), 'yyyy/MM/dd HH:mm')]);
+  add(['状態', 'まだ書き込んでいません']);
+  add(['書き込む週', cfg.week === AUTO_WEEK ? '自動（報告期間が今日までに終わった、いちばん新しい週）' : `${cfg.week}（「実行」シートで指定）`]);
+  add(['']);
+  add(['店舗', '週', '期間', '書き込む', '上書きする', '確認事項', '状態'], 'head');
+  results.forEach((r) => {
+    if (r.error) { add([r.store, '', '', '', '', '', `集計できませんでした：${r.error}`], 'error'); return; }
+    const wr = r.plan.filter((x) => x.status === '書き込む').length;
+    const ow = r.plan.filter((x) => x.status === '上書きする').length;
+    add([r.store, r.week, `${r.sKey}〜${r.eKey}（${r.agg.period.days}日間）`, wr, ow, r.an.issues.length, r.notes.length ? '注意あり（下を確認）' : 'OK'], ow ? 'warn' : 'auto');
+  });
+  cfg.skipped.forEach((s) => add([s, '', '', '', '', '', '集計しませんでした'], 'auto'));
 
-  const t = agg.period, c = agg.cumulative;
-  const ref = [
-    ['参考（期間）', `売上 ${round0(t.sales)}／予算 ${round0(t.budget)}／人件費 ${round0(t.labor)}／仕入（FOOD・DRINK・消耗品）${round0(t.purchase)}`],
-    ['参考（累計）', `売上 ${round0(c.sales)}／予算 ${round0(c.budget)}／人件費 ${round0(c.labor)}／仕入 ${round0(c.purchase)}`],
-  ];
-  const noteRows = notes.map((n) => ['注意', n]);
-  const after = ref.concat(noteRows);
-  sh.getRange(top + body.length + 2, 1, after.length, 2).setValues(after);
-  sh.setColumnWidth(1, 160); sh.setColumnWidth(2, 80); sh.setColumnWidth(3, 170); sh.setColumnWidth(4, 140); sh.setColumnWidth(5, 220);
+  results.forEach((r) => {
+    if (r.error) return;
+    add(['']);
+    add([`■ ${r.store}（${r.week}）`, `営業分析表：${r.an.fileName}`], 'title');
+    add(['項目', 'セル', '本部の報告書の今の値', '書き込む値', '状態'], 'head');
+    r.plan.forEach((p) => add([p.name, p.cell, fmtValue(p.current), fmtValue(p.value), p.status], p.status === '上書きする' ? 'warn' : 'auto'));
+    const t = r.agg.period, c = r.agg.cumulative;
+    add(['参考（期間）', `売上 ${round0(t.sales)}／予算 ${round0(t.budget)}／人件費 ${round0(t.labor)}／仕入（FOOD・DRINK・消耗品）${round0(t.purchase)}`]);
+    add(['参考（累計）', `${r.sKey.slice(0, 8)}01〜${r.eKey}：売上 ${round0(c.sales)}／予算 ${round0(c.budget)}／人件費 ${round0(c.labor)}／仕入 ${round0(c.purchase)}`]);
+    r.notes.forEach((n) => add(['注意', n], 'warn'));
+  });
+
+  sh.getRange(1, 1, out.length, W).setValues(out);
+  styles.forEach(({ row, kind }) => {
+    const rg = sh.getRange(row, 1, 1, W);
+    if (kind === 'title' || kind === 'head') rg.setFontWeight('bold');
+    if (kind === 'auto') rg.setBackground(COLOR_AUTO);
+    if (kind === 'warn') rg.setBackground(COLOR_INPUT);
+    if (kind === 'error') rg.setBackground('#f8d7da');
+  });
+  sh.setColumnWidth(1, 160); sh.setColumnWidth(2, 90); sh.setColumnWidth(3, 230); sh.setColumnWidth(4, 140);
+  sh.setColumnWidth(5, 200); sh.setColumnWidth(6, 80); sh.setColumnWidth(7, 220);
 }
 
-function writeCheckSheet(issues) {
+function writeCheckSheet(results) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName('チェック結果') || ss.insertSheet('チェック結果');
   sh.clear();
-  sh.getRange('A1').setValue(`営業分析表の確認事項（${issues.length}件）`).setFontWeight('bold');
-  if (!issues.length) { sh.getRange('A3').setValue('確認事項はありません。'); return; }
-  sh.getRange(3, 1, 1, 3).setValues([['シート', 'セル', '内容']]).setFontWeight('bold');
-  sh.getRange(4, 1, issues.length, 3).setValues(issues.map((x) => [x.sheet, x.cell, x.msg]));
-  sh.setColumnWidth(1, 140); sh.setColumnWidth(2, 80); sh.setColumnWidth(3, 760);
+  const rows = [];
+  results.forEach((r) => {
+    if (r.error) return;
+    r.an.issues.forEach((x) => rows.push([r.store, x.sheet, x.cell, x.msg]));
+  });
+  const counts = results.filter((r) => !r.error).map((r) => `${r.store} ${r.an.issues.length}件`).join('／');
+  sh.getRange('A1').setValue(`営業分析表の確認事項（${counts}）`).setFontWeight('bold');
+  if (!rows.length) { sh.getRange('A3').setValue('確認事項はありません。'); return; }
+  sh.getRange(3, 1, 1, 4).setValues([['店舗', 'シート', 'セル', '内容']]).setFontWeight('bold');
+  sh.getRange(4, 1, rows.length, 4).setValues(rows);
+  sh.setColumnWidth(1, 100); sh.setColumnWidth(2, 120); sh.setColumnWidth(3, 70); sh.setColumnWidth(4, 760);
 }
 
 // Node.js でのテスト用（Apps Script では使われない）
@@ -803,6 +914,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     colIndex, parseA1, parseAnalysis, parsePurchaseSheet, parseInventory, normalizeFormula,
     checkFormulaColumns, findErrorCells, checkDays, checkMonthStartCash, aggregate, monthFigures, prevMonthFigures,
-    validatePeriod, findLayout, mealSales, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
+    validatePeriod, findLayout, mealSales, pickWeek, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
   };
 }
