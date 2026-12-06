@@ -1,0 +1,75 @@
+// 閉店報告・定時報告の計算を、実際の日の数字で確かめるテスト（データファイル不要）
+// 使い方: node tests/report.test.js
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const sandbox = { module: { exports: {} }, console };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../closing-report/Code.gs'), 'utf8'), sandbox);
+const G = sandbox.module.exports;
+let pass = 0;
+const eq = (a, e, label) => { assert.strictEqual(a, e, label); pass++; };
+const near = (a, e, label) => { assert.ok(Math.abs(a - e) < 0.5, `${label}: ${a} ≠ ${e}`); pass++; };
+const has = (text, s, label) => { assert.ok(text.indexOf(s) >= 0, `${label}：「${s}」がありません\n${text}`); pass++; };
+const hasNot = (text, s, label) => { assert.ok(text.indexOf(s) < 0, `${label}：「${s}」が入っています`); pass++; };
+
+// 駄目な隣人の設定（設定シートの初期値と同じ）
+const rinjin = {
+  store: '駄目な隣人', displayName: '駄目な隣人', salesBasis: '税込',
+  places: ['金庫（棒金含む）', '食券機の釣り銭'], pays: ['現金', 'クレジット', '電子マネー', 'Uber Eats', 'Rocket Now'],
+  outside: ['Uber Eats', 'Rocket Now'], checks: ['営業分析表'], items: ['ぼっかけまぜそば'], refund: true,
+  itemGroups: [{ name: 'ラーメン', parts: ['生姜醤油ラーメン', '特製ラーメン', '味玉ラーメン'] }],
+  counts: [], inPosDelivery: [], itemUnit: '個', depositLabel: '今日の銀行入金',
+};
+
+// ── 12/4（送り直した後の数字）：払戻あり、売上が予算に届かず、人件費は金額では予算内
+const r4 = G.computeReport(rinjin, {
+  date: '2026-12-04', staff: 'テスト', sales: 126300, refund: 2050, lunchSales: 77500, lunchCust: 54, dinnerCust: 37,
+  rep: 36, newc: 41, labor: 42000, cashOut: 5000, deposit: 44000,
+  pays: { 現金: 64800, クレジット: 56100, 電子マネー: 5400, 'Uber Eats': 2470 },
+  cashPlaces: { '金庫（棒金含む）': 177740, '食券機の釣り銭': 31400 }, reason: '不明', checks: { 営業分析表: true },
+  items: { 生姜醤油ラーメン: 30, 特製ラーメン: 13, 味玉ラーメン: 10 },
+}, { budget: 150000, laborBudget: 45000, opening: 193870, cumBefore: 301910 });
+near(r4.net, 117105.2, '12/4 純売上');
+eq(Math.round(r4.cum), 419015, '12/4 月間累計');
+eq(r4.cashSales, 64800, '12/4 現金売上（払戻を二重に引かない）');
+near(r4.theory, 209670, '12/4 理論現金');
+near(r4.diff, -530, '12/4 現金差異');
+near(r4.laborTargetRate, 0.3, '12/4 予算の人件費率');
+near(r4.laborTarget, 35131.6, '12/4 売上に合わせた目安');
+near(r4.laborDiff, -6868.4, '12/4 目安との差');
+has(r4.lineText, '人件費率 35.9%（予算 30.0%）', '12/4 LINE');
+has(r4.lineText, '売上に対して 約6,900円多い（売上に合わせた目安 35,100円）', '12/4 LINE');
+hasNot(r4.lineText, '予算内', '12/4 LINE（金額だけの「予算内」は出さない）');
+has(r4.lineText, 'ラーメン 53個', '12/4 ラーメンは合計の1行');
+
+// ── 12/5：売上は予算に届かないが、人件費率は予算以下
+const r5 = G.computeReport(rinjin, {
+  date: '2026-12-05', staff: 'テスト', sales: 188250, lunchSales: 93750, lunchCust: 65, dinnerCust: 64, rep: 27, newc: 100,
+  labor: 51100, deposit: 109000, pays: { 現金: 104050, クレジット: 72100, 電子マネー: 12100, 'Uber Eats': 12010 },
+  cashPlaces: { '金庫（棒金含む）': 172790, '食券機の釣り銭': 31360 }, reason: '不明',
+}, { budget: 200000, laborBudget: 60000, opening: 209140, cumBefore: 419015 });
+near(r5.net, 182256.8, '12/5 純売上');
+eq(Math.round(r5.cum), 601272, '12/5 月間累計');
+near(r5.diff, -40, '12/5 現金差異');
+has(r5.lineText, '人件費率 28.0%（予算 30.0%）', '12/5 LINE');
+has(r5.lineText, '売上に対して 約3,600円の余裕（売上に合わせた目安 54,700円）', '12/5 LINE');
+
+// ── 予算がない日は、予算未設定と出す
+const r0 = G.computeReport(rinjin, { date: '2026-12-06', staff: 'テスト', sales: 110000, labor: 30000, pays: { 現金: 110000 },
+  cashPlaces: { '金庫（棒金含む）': 100000 } }, { budget: null, laborBudget: null, opening: 0 });
+has(r0.lineText, '人件費率 ', '予算なし');
+has(r0.lineText, '（予算未設定）', '予算なし');
+
+// ── 定時報告：隣人の13時（土日祝 17.6%）、30分遅れの数字のまま入れる
+const cfgT = Object.assign({}, rinjin, { teijiBasis: '税込', teijiCounts: [], wage: 1357, decideFrom: 15, pushLine: 90,
+  shareWeekday: G.parseShares('13:20.0,15:42.7,17:52.1,19:65.2,21:84.4'), shareHoliday: G.parseShares('13:17.6,15:46.8,17:59.8,19:71.6,21:87.8'), resvHours: [] });
+const t = G.computeTeiji(cfgT, { date: '2026-12-06', time: 13, holiday: true, sales: 33500, labor: 10500, cust: 22, rep: 8, newc: 14 },
+  { budget: 200000, laborBudget: 60000 });
+eq(t.forecast, 173000, '定時 13時の着地見込み');
+eq(t.errors.length, 0, '定時 エラーなし');
+has(t.action, '人件費の調整は15時の報告で検討', '定時 13時は判断しない');
+
+console.log(`OK：${pass}件`);

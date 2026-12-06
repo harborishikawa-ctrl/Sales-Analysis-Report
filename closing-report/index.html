@@ -285,8 +285,8 @@ function calc() {
     <div class="auto">客単価 ランチ／ディナー<b>${input.lunchCust ? yen(r.lunchNet / input.lunchCust) : '—'}／${input.dinnerCust ? yen(r.dinnerNet / input.dinnerCust) : '—'}</b></div></div>`;
   $('a-cust').innerHTML = r.unknown < 0 ? '<div class="msg bad">リピーター＋新規が、総客数より多くなっています。</div>'
     : `<div class="autos"><div class="auto">不明（自動）<b>${r.unknown}人</b></div><div class="auto">リピーター率<b>${pct(r.cust ? (Number(input.rep) || 0) / r.cust : NaN)}</b></div></div>`;
-  $('a-labor').innerHTML = `<div class="autos"><div class="auto">予算<b>${ctx.laborBudget ? yen(ctx.laborBudget) + '円' : '未設定'}</b></div><div class="auto">人件費率<b>${pct(r.laborRate)}</b></div>
-    <div class="auto" style="grid-column:1/-1">予算差額<b>${ctx.laborBudget ? `${signed(r.laborDiff)}円<span class="pill ${r.laborDiff >= 0 ? 'good' : 'bad'}">${r.laborDiff >= 0 ? '予算内' : '予算オーバー'}</span>` : '—'}</b></div></div>`;
+  $('a-labor').innerHTML = `<div class="autos"><div class="auto">予算の人件費率<b>${isFinite(r.laborTargetRate) ? pct(r.laborTargetRate) : '未設定'}</b></div><div class="auto">今日の人件費率<b>${pct(r.laborRate)}</b></div>
+    <div class="auto" style="grid-column:1/-1">売上に合わせた目安との差<b>${isFinite(r.laborDiff) ? `${signed(r.laborDiff)}円<span class="pill ${r.laborDiff >= 0 ? 'good' : 'bad'}">${r.laborDiff >= 0 ? '目安内' : '目安より多い'}</span>` : '—'}</b></div></div>`;
   $('a-pay').innerHTML = `<div class="autos"><div class="auto">内訳の合計${(ctx.cfg.outside || []).length ? '（デリバリー除く）' : ''}<b>${yen(r.inPos)}円</b></div><div class="auto">売上（税込）<b>${yen(r.posGross)}円</b></div></div>`
     + (r.payOk ? '<div class="msg good">内訳と売上が合っています。</div>' : `<div class="msg warn">内訳（レジ分）が売上より${signed(r.payDiff)}円ずれています。</div>`);
   $('a-cash').innerHTML = `<div class="autos">

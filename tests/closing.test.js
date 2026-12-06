@@ -46,7 +46,7 @@ let r = G.computeReport(c, { date: '2026-11-06', staff: 'テスト', sales: 9274
 eq(Math.round(r.net), 92741, '四郎吉 純売上'); eq(Math.round(r.dinnerNet), 38315, '四郎吉 ディナー'); eq(r.unknown, 16, '四郎吉 不明');
 eq(Math.round(r.cum), 737969, '四郎吉 月間累計'); eq(r.counted, 162559, '四郎吉 数えた現金'); eq(Math.round(r.diff), 0, '四郎吉 差異');
 eq(r.payOk, true, '四郎吉 内訳と売上'); eq(r.errors.length, 0, '四郎吉 エラーなし');
-eq(r.lineText.includes('達成率51.5%') && r.lineText.includes('予算内・残り6,900円'), true, '四郎吉 LINE文章');
+eq(r.lineText.includes('達成率51.5%') && r.lineText.includes('人件費率 36.2%（予算 22.5%）') && r.lineText.includes('売上に対して 約12,700円多い'), true, '四郎吉 LINE文章（人件費は売上に合わせた目安と比べる）');
 eq(r.lineText.split('\n')[1].startsWith('担当：'), true, 'LINE文章の2行目は担当者');
 eq(r.lineText.includes('\n\n■売上\n'), true, 'LINE文章は項目ごとに空行で区切る');
 // 駄目な隣人（税込入力）
@@ -63,7 +63,7 @@ r = G.computeReport(c, { date: '2026-11-06', staff: 'テスト', sales: 163986, 
   pays: { 現金: 43670, クレジット: 108340, PayPay: 28370, 'Uber Eats': 14260 }, cashPlaces: { レジ: 50000, 金庫: 50000 }, weather: '晴れ', event: 'なし' },
   { budget: 120000, laborBudget: 32400, cumBefore: 399690, monthBudget: 3380000, opening: 56330 });
 eq(Math.round(r.net), 177190, '川田 純売上（Uber込み）'); eq(Math.round(r.dinnerNet), 163008, '川田 ディナー（Uber込み）');
-eq(r.payOk, true, '川田 内訳（レジ分）と売上'); eq(Math.round(r.laborDiff), -4000, '川田 人件費の予算差額');
+eq(r.payOk, true, '川田 内訳（レジ分）と売上'); eq(Math.round(r.laborDiff), 11441, '川田 人件費（売上に合わせた目安との差）');
 eq(r.lineText.includes('うちデリバリー（税抜） Uber Eats 13,204円') && r.lineText.includes('天気：晴れ'), true, '川田 LINE文章');
 // 差異があって理由がないと送信できない
 r = G.computeReport(c, { date: '2026-11-06', staff: 'テスト', sales: 163986, lunchSales: 14182, lunchCust: 4, dinnerCust: 28, pays: { 現金: 43670 }, cashPlaces: { レジ: 50000, 金庫: 49000 } },

@@ -132,7 +132,11 @@ function computeReport(cfg, input, ctx) {
   const monthBudget = num(ctx.monthBudget);
   const labor = num(input.labor);
   const laborRate = net > 0 ? labor / net : NaN;
-  const laborDiff = laborBudget - labor;
+  // 人件費は「率」で判断する。売上が予算に届かない日は、使える人件費もその分少なくなる
+  //   予算の率 = 人件費予算 ÷ 売上予算、売上に合わせた目安 = 実際の売上 × 予算の率
+  const laborTargetRate = budget > 0 && laborBudget > 0 ? laborBudget / budget : NaN;
+  const laborTarget = isFinite(laborTargetRate) ? net * laborTargetRate : NaN;
+  const laborDiff = isFinite(laborTarget) ? laborTarget - labor : NaN; // プラス＝余裕、マイナス＝多い
 
   // 売上内訳（税込）と売上の照合
   const payTotal = pays.reduce((a, k) => a + num(p[k]), 0);
@@ -195,8 +199,10 @@ function computeReport(cfg, input, ctx) {
     `ランチ${cfg.lunchTime ? '（' + cfg.lunchTime + '）' : ''} ${yen(lunchNet)}円（客単価${lc ? yen(lunchNet / lc) : '—'}円）`,
     `ディナー${cfg.dinnerTime ? '（' + cfg.dinnerTime + '）' : ''} ${yen(dinnerNet)}円（客単価${dc ? yen(dinnerNet / dc) : '—'}円）`,
   ]);
-  block(laborBudget > 0
-    ? [`■人件費 ${yen(labor)}円`, `予算 ${yen(laborBudget)}円`, `人件費率 ${pct(laborRate)}（${laborDiff >= 0 ? `予算内・残り${yen(laborDiff)}円` : `予算より${yen(-laborDiff)}円オーバー`}）`]
+  const r100 = (x) => Math.round(Math.abs(x) / 100) * 100;
+  block(isFinite(laborDiff)
+    ? [`■人件費 ${yen(labor)}円`, `人件費率 ${pct(laborRate)}（予算 ${pct(laborTargetRate)}）`,
+      `売上に対して ${r100(laborDiff) === 0 ? '目安どおり' : laborDiff > 0 ? `約${yen(r100(laborDiff))}円の余裕` : `約${yen(r100(laborDiff))}円多い`}（売上に合わせた目安 ${yen(r100(laborTarget))}円）`]
     : [`■人件費 ${yen(labor)}円`, `人件費率 ${pct(laborRate)}（予算未設定）`]);
   const payLines = pays.filter((k) => num(p[k]) > 0).map((k) => `${k} ${yen(num(p[k]))}円`);
   if (refund > 0) payLines.push(`払戻 ${yen(refund)}円（売上内訳はSalesViewの払戻後の数字）`);
@@ -219,7 +225,7 @@ function computeReport(cfg, input, ctx) {
   if (cfg.analysisUrl) block([`営業分析表：${cfg.analysisUrl}`]);
 
   return {
-    net, grossInput, posNet, outsideGross, lunchNet, dinnerNet, cust, unknown, ach, cum, labor, laborRate, laborDiff,
+    net, grossInput, posNet, outsideGross, lunchNet, dinnerNet, cust, unknown, ach, cum, labor, laborRate, laborDiff, laborTarget, laborTargetRate,
     payTotal, inPos, posGross, payDiff, payOk, refund, placeAmt, counted, cashSales, nonCash: grossInput - cashSales,
     theory, diff, cashOk, hasOpening, bigDiff: hasOpening && Math.abs(diff) >= 10000, errors, warnings, lineText: L.join('\n'),
   };
