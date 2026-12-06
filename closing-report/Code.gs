@@ -168,7 +168,10 @@ function computeReport(cfg, input, ctx) {
   if (!hasOpening) warnings.push('前日の実際現金が記録されていないため、現金差異を計算できません。前日の報告を先に入れてください。');
   if (hasOpening && !cashOk && !String(input.reason || '').trim()) errors.push(`現金差異が${signed(diff)}円あります。理由を入れてください。`);
   if (hasOpening && Math.abs(diff) >= 10000) warnings.push(`現金差異が${signed(diff)}円と大きくなっています。開店時の現金（${yen(ctx.opening)}円）を閉店時の現金として入れていないか、入金する分まで数えていないか、確認してください。`);
-  if (!payOk) warnings.push(`売上内訳の合計（レジ分 ${yen(inPos)}円）が、売上（税込 ${yen(posGross)}円）と${signed(payDiff)}円ずれています。入力を確認してください。`);
+  // 売上に払戻前の「販売金額」を入れたとき：内訳（払戻後）との差が、ちょうど払戻の金額になる（12/4）
+  const grossBeforeRefund = refund > 0 && Math.abs(payDiff + refund) < 1;
+  if (grossBeforeRefund) errors.push(`売上が、売上内訳の合計より${yen(refund)}円（払戻と同じ金額）多くなっています。SalesViewの「販売金額」（払戻の前）を入れていませんか？「税込対象売上」（払戻を引いた後）を入れてください。`);
+  else if (!payOk) warnings.push(`売上内訳の合計（レジ分 ${yen(inPos)}円）が、売上（税込 ${yen(posGross)}円）と${signed(payDiff)}円ずれています。入力を確認してください。`);
   if (budget <= 0) warnings.push('この日の予算が「予算」シートにありません。');
 
   // LINEの文章
@@ -716,7 +719,8 @@ function apiSubmit(store, pin, input, overwrite) {
     writeRecords(store, recs);
     // 社長共有用の表も更新（失敗しても送信は成功のままにする）
     try { const book = shareBook(false); if (book) writeShareMonths(book, store, cfg, recs, key.slice(0, 7)); } catch (e) { console.warn(e); }
-    return { ok: true, lineText: res.lineText, warnings: res.warnings };
+    // 送り直し（上書き）のときは、LINEの文章の先頭に【訂正】を付ける。グループにも流してもらうため
+    return { ok: true, lineText: existing ? '【訂正】' + res.lineText : res.lineText, corrected: !!existing, warnings: res.warnings };
   } finally {
     lock.releaseLock();
   }

@@ -45,6 +45,24 @@ has(r4.lineText, '売上に対して 約6,900円多い（売上に合わせた�
 hasNot(r4.lineText, '予算内', '12/4 LINE（金額だけの「予算内」は出さない）');
 has(r4.lineText, 'ラーメン 53個', '12/4 ラーメンは合計の1行');
 
+eq(r4.errors.length, 0, '12/4 正しく入れたときはエラーなし');
+
+// ── 12/4（最初に送った数字）：総売上に払戻前の「販売金額」128,350円を入れた → 送信前に止める
+const r4bad = G.computeReport(rinjin, {
+  date: '2026-12-04', staff: 'テスト', sales: 128350, refund: 2050, lunchSales: 77500, lunchCust: 54, dinnerCust: 37,
+  rep: 36, newc: 41, labor: 42000, cashOut: 5000, deposit: 44000, reason: '不明',
+  pays: { 現金: 64800, クレジット: 56100, 電子マネー: 5400, 'Uber Eats': 2470 },
+  cashPlaces: { '金庫（棒金含む）': 177740, '食券機の釣り銭': 31400 },
+}, { budget: 150000, laborBudget: 45000, opening: 193870, cumBefore: 301910 });
+eq(r4bad.errors.some((e) => e.indexOf('「販売金額」（払戻の前）を入れていませんか') >= 0), true, '12/4 販売金額を入れたら止める');
+eq(r4bad.warnings.some((e) => e.indexOf('ずれています') >= 0), false, '12/4 同じことを注意で二重に出さない');
+
+// 払戻がない日に内訳がずれているときは、今まで通り注意だけ
+const rw = G.computeReport(rinjin, { date: '2026-12-06', staff: 'テスト', sales: 100000, pays: { 現金: 50000, クレジット: 48000 },
+  cashPlaces: { '金庫（棒金含む）': 100000 }, reason: '不明' }, { budget: 100000, laborBudget: 30000, opening: 50000 });
+eq(rw.errors.some((e) => e.indexOf('販売金額') >= 0), false, '払戻なし 販売金額のエラーは出さない');
+eq(rw.warnings.some((e) => e.indexOf('ずれています') >= 0), true, '払戻なし ずれの注意は出す');
+
 // ── 12/5：売上は予算に届かないが、人件費率は予算以下
 const r5 = G.computeReport(rinjin, {
   date: '2026-12-05', staff: 'テスト', sales: 188250, lunchSales: 93750, lunchCust: 65, dinnerCust: 64, rep: 27, newc: 100,

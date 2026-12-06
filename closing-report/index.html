@@ -119,7 +119,7 @@ const placeAmounts = <?!= placeSrc ?>;
 const computeReport = <?!= computeSrc ?>;
 const computeTeiji = <?!= teijiSrc ?>;
 let mode = 'close', tctx = null, tinput = null;
-let STORES = [], store = null, ctx = null, input = null, busy = false, bigOk = false, restored = null;
+let STORES = [], store = null, ctx = null, input = null, busy = false, bigOk = false, otherOk = false, holOk = false, restored = null;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const yen = (n) => Math.round(n).toLocaleString('ja-JP');
@@ -159,7 +159,7 @@ function openForm(dateKey) {
   call('apiContext', store, $('pin').value, dateKey).then((c) => {
     $('open').disabled = false;
     store_('lastStore', store); store_('pin_' + store, $('pin').value);
-    ctx = c; bigOk = false;
+    ctx = c; bigOk = false; otherOk = false;
     input = c.existingInput || blankInput(c.cfg, dateKey);
     input.date = dateKey;
     // 送信前に落ちた入力が残っていれば、それを戻す
@@ -264,6 +264,7 @@ function renderForm() {
     }
     if (t.dataset.path === 'staff') store_('staff_' + store, t.value);
     if (/^cashPlaces\.|^cashDetail\.|^deposit$|^cashOut$|^otherIn$|^refund$|^pays\.現金$/.test(t.dataset.path)) bigOk = false;
+    if (t.dataset.path === 'otherIn') otherOk = false;
     calc(); saveDraft();
   }));
   $('form').querySelectorAll('input[data-check]').forEach((el) => el.addEventListener('change', (e) => { input.checks = input.checks || {}; input.checks[e.target.dataset.check] = e.target.checked; calc(); saveDraft(); }));
@@ -338,6 +339,7 @@ function renderTeiji() {
   let h = `<section class="card"><h2><span class="n">1</span>報告の時間</h2>
     <div class="times">${hours.map((x) => `<button class="st" type="button" data-time="${x}" aria-pressed="${Number(tinput.time) === x}">${x}時${(tctx.sent || []).indexOf(x) >= 0 ? '✓' : ''}</button>`).join('')}</div>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="tHoliday" ${tinput.holiday ? 'checked' : ''}>土日祝として計算する（祝日はチェックを入れる）</label>
+    <div id="tHolHint"></div>
     ${(tctx.sent || []).length ? '<p class="hint">✓ はこの日にもう送った時間です。同じ時間で送ると上書きします。</p>' : ''}
     <div class="grid" style="margin-top:8px">${`<label class="f full">担当者<input class="txt" data-tpath="staff" data-text="1" value="${esc(tinput.staff)}"></label>`}</div></section>`;
   h += `<section class="card"><h2><span class="n">2</span>今の売上と人件費</h2><div class="grid">
@@ -354,7 +356,7 @@ function renderTeiji() {
     <button class="link" id="tback" type="button">店舗・日付を選び直す</button>`;
   $('tform').innerHTML = h;
   $('tform').querySelectorAll('[data-time]').forEach((b) => b.addEventListener('click', () => { tinput.time = Number(b.dataset.time); renderTeiji(); }));
-  $('tHoliday').addEventListener('change', (e) => { tinput.holiday = e.target.checked; tcalc(); });
+  $('tHoliday').addEventListener('change', (e) => { tinput.holiday = e.target.checked; holOk = false; tcalc(); });
   $('tform').querySelectorAll('input[data-tpath]').forEach((el) => el.addEventListener('input', (e) => {
     const t = e.target;
     if (t.dataset.text) { tSet(t.dataset.tpath, t.value); if (t.dataset.tpath === 'staff') store_('staff_' + store, t.value); }
@@ -369,8 +371,16 @@ function renderTeiji() {
   $('tback').addEventListener('click', backToLogin);
   tcalc();
 }
+// 平日なのに「土日祝」にチェックが入っているか（祝日なら正しいので、止めずに確認する）
+function tWeekdayHoliday() {
+  const d = String(tinput.date || '');
+  const dow = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))).getDay();
+  return tinput.holiday && dow >= 1 && dow <= 5 ? '日月火水木金土'.charAt(dow) : '';
+}
 function tcalc() {
   const r = computeTeiji(tctx.cfg, tinput, tctx);
+  const wd = tWeekdayHoliday();
+  $('tHolHint').innerHTML = wd ? `<div class="msg warn">今日は平日（${wd}曜日）です。チェックを入れるのは<b>祝日のときだけ</b>です。祝日でなければ、チェックを外してください。</div>` : '';
   const good = r.gap != null && r.gap >= 0;
   $('tres').innerHTML = `<div class="autos">
     <div class="auto">本日の予算<b>${tctx.budget ? yen(tctx.budget) + '円' : '未設定'}</b></div>
@@ -389,6 +399,14 @@ function tsubmit() {
   if (busy) return;
   const r = tcalc();
   if (r.errors.length) { $('terrs').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const wd = tWeekdayHoliday();
+  if (wd && !holOk) {
+    $('terrs').innerHTML = `<div class="msg bad">今日は平日（${wd}曜日）ですが、「土日祝」にチェックが入っています。<br>祝日でなければ、上のチェックを外してから送信してください。
+      <button class="btn" id="holok" type="button" style="margin-top:8px">今日は祝日。このまま送信する</button></div>`;
+    $('holok').addEventListener('click', () => { holOk = true; tsubmit(); });
+    $('terrs').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   busy = true; $('tsend').disabled = true; $('tsend').textContent = '送信中…';
   call('apiTeijiSubmit', store, $('pin').value, tinput).then((res) => {
     busy = false; $('tsend').disabled = false; $('tsend').textContent = '送信する';
@@ -421,8 +439,17 @@ function submit(overwrite) {
     $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
+  if ((Number(input.otherIn) || 0) > 0 && !otherOk) {
+    $('errs').innerHTML = `<div class="msg bad">「その他現金入金」に<b>${yen(Number(input.otherIn))}円</b>入っています。<br>
+      ここに入れるのは、お店の外から入ったお金だけです（本部や他の店舗から借りた・返ってきたお金など）。<br>
+      棒金をくずして釣銭に補充した分は、お店の中の移動なので入れません（0にしてください）。
+      <button class="btn" id="otherok" type="button" style="margin-top:8px">お店の外から入ったお金。このまま送信する</button></div>`;
+    $('otherok').addEventListener('click', () => { otherOk = true; submit(overwrite); });
+    $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
   if (ctx.existing && !overwrite) {
-    $('errs').innerHTML = '<div class="msg warn">この日はすでに報告があります。<button class="btn" id="ow" type="button" style="margin-top:8px">上書きして送信する</button></div>';
+    $('errs').innerHTML = '<div class="msg warn">この日はすでに報告があります。送り直すと、LINEの文章の先頭に【訂正】が付きます。<button class="btn" id="ow" type="button" style="margin-top:8px">上書きして送信する</button></div>';
     $('ow').addEventListener('click', () => submit(true));
     $('errs').scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
@@ -434,7 +461,8 @@ function submit(overwrite) {
     if (!res.ok) { $('errs').innerHTML = `<div class="msg bad">${(res.errors || []).map(esc).join('<br>')}</div>`; return; }
     dropDraft(draftKey()); restored = null;
     $('out').textContent = res.lineText;
-    $('doneWarn').innerHTML = (res.warnings || []).length ? `<div class="msg warn">${res.warnings.map(esc).join('<br>')}</div>` : '';
+    $('doneWarn').innerHTML = (res.corrected ? '<div class="msg bad"><b>訂正版です。</b>「LINE用にコピー」を押して、閉店報告のグループにも必ず流してください。</div>' : '')
+      + ((res.warnings || []).length ? `<div class="msg warn">${res.warnings.map(esc).join('<br>')}</div>` : '');
     $('formArea').hidden = true; $('bar').hidden = true; $('done').hidden = false; window.scrollTo(0, 0);
   }).catch((e) => {
     busy = false; $('send').disabled = false; $('send').textContent = '送信する';
