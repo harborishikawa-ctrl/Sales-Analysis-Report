@@ -44,10 +44,16 @@ input.txt,input.date{text-align:left;font-size:17px;padding-right:12px}
 .st[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn{font:inherit;font-size:17px;font-weight:700;border:0;border-radius:12px;padding:14px;background:var(--accent);color:var(--accent-ink);width:100%}
 .btn:disabled{opacity:.5}
+.btn.alt{background:var(--bg);color:var(--accent);border:2px solid var(--accent);margin-top:8px}
+.times{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.big{font-size:22px;font-weight:800}
+.act{font-size:16px;font-weight:700;line-height:1.5}
 .checks{display:flex;flex-wrap:wrap;gap:8px}
 .chk{display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font-size:15px;min-height:48px;background:var(--bg)}
 .chk input{width:22px;height:22px;accent-color:var(--accent)}
 .hint{font-size:12px;color:var(--sub);margin:0}
+.sub{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.sub h3{font-size:14px;margin:0}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .barin{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:10px}
 .kpis{display:flex;gap:12px;flex:1;min-width:0;font-size:12px;color:var(--sub)}
@@ -72,9 +78,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
     <div class="stores" id="stores"></div>
     <label class="f">暗証番号<input class="txt" id="pin" type="password" inputmode="numeric" autocomplete="off"></label>
     <label class="f">報告する日<input class="date" id="date" type="date"></label>
-    <button class="btn" id="open" type="button">入力をはじめる</button>
+    <button class="btn" id="openT" type="button">定時報告（13時〜21時）を入力する</button>
+    <button class="btn alt" id="open" type="button">閉店報告を入力する</button>
     <div class="msg bad" id="loginErr" hidden></div>
   </section>
+
+  <div id="teijiArea" hidden>
+    <div id="tform" style="display:flex;flex-direction:column;gap:14px"></div>
+  </div>
 
   <div id="formArea" hidden>
     <div id="banners"></div>
@@ -103,7 +114,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 </div>
 
 <script>
+const DENOMS = <?!= denomsSrc ?>;
+const placeAmounts = <?!= placeSrc ?>;
 const computeReport = <?!= computeSrc ?>;
+const computeTeiji = <?!= teijiSrc ?>;
+let mode = 'close', tctx = null, tinput = null;
 let STORES = [], store = null, ctx = null, input = null, busy = false, bigOk = false, restored = null;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -153,6 +168,7 @@ function openForm(dateKey) {
     if (d) { input = d.input; input.date = dateKey; }
     $('login').hidden = true; $('done').hidden = true; $('formArea').hidden = false; $('bar').hidden = false;
     $('who').textContent = `${c.cfg.displayName}｜${dateKey.slice(5).replace('-', '/')}`;
+    mode = 'close'; $('teijiArea').hidden = true; document.querySelector('header h1').textContent = '閉店報告';
     renderBanners(); renderForm(); window.scrollTo(0, 0);
   }).catch((e) => { $('open').disabled = false; showLoginErr(e.message || String(e)); });
 }
@@ -160,7 +176,7 @@ function showLoginErr(m) { $('loginErr').textContent = m; $('loginErr').hidden =
 
 function blankInput(cfg, dateKey) {
   const o = { date: dateKey, staff: store_('staff_' + store) || '', sales: '', lunchSales: '', lunchCust: '', dinnerCust: '', rep: '', newc: '', labor: '',
-    pays: {}, refund: '', cashPlaces: {}, cashOut: '', cashOutMemo: '', deposit: '', otherIn: '', memo: '', reason: '', items: {}, checks: {}, weather: '', event: '' };
+    pays: {}, refund: '', cashPlaces: {}, cashDetail: {}, counts: {}, cashOut: '', cashOutMemo: '', deposit: '', otherIn: '', memo: '', reason: '', items: {}, checks: {}, weather: '', event: '' };
   return o;
 }
 
@@ -212,20 +228,25 @@ function renderForm() {
   h += `<section class="card"><h2><span class="n">2</span>お客様の内訳</h2><div class="grid">${numField('rep', 'リピーター', '人')}${numField('newc', '新規', '人')}</div><div id="a-cust"></div></section>`;
   h += `<section class="card"><h2><span class="n">3</span>人件費</h2><div class="grid">${numField('labor', '人件費の実績', '円', true)}</div><div id="a-labor"></div></section>`;
   h += `<section class="card"><h2><span class="n">4</span>売上内訳（税込・日報の数字）</h2><div class="grid">${c.pays.map((k) => numField('pays.' + k, k, '円')).join('')}
-    ${c.refund ? numField('refund', '払戻金額（SalesViewの数字をそのまま）', '円') + '<p class="hint full">現金は払戻を引く前の数字をそのまま入れてください。払戻の分は自動で現金から引きます。</p>' : ''}</div><div id="a-pay"></div></section>`;
+    ${c.refund ? numField('refund', '払戻金額（SalesViewの数字をそのまま）', '円') + '<p class="hint full">現金・クレジットなどは、SalesViewの数字をそのまま入れてください（払戻はもう引かれています）。払戻は、券売機で「払戻」の操作をしたものを入れます。</p>' : ''}</div><div id="a-pay"></div></section>`;
   h += `<section class="card"><h2><span class="n">5</span>現金</h2>
     <div class="msg warn" style="margin:0">開店時の現金（前日の残高）：<b>${typeof ctx.opening === 'number' ? yen(ctx.opening) + '円' : '前日未入力'}</b><br>
-      ※ここに入れるのは<b>閉店時に数えた現金</b>です。開店時の金額（レジの「釣銭準備金」）ではありません。</div>
-    <p class="hint">閉店後、<b>入金する分を封筒に分けてから</b>、残った現金を場所ごとに数えて入れてください。封筒の分は「今日の銀行入金」に入れます。</p>
-    <div class="grid">${c.places.map((k) => numField('cashPlaces.' + k, k, '円')).join('')}
-      ${numField('deposit', '今日の銀行入金', '円')}${numField('cashOut', '現金支出（立替・購入など）', '円')}
-      ${numField('otherIn', 'その他現金入金（釣銭補充など）', '円')}${txtField('cashOutMemo', '支出・入金の内容')}
+      ${c.openingNote ? esc(c.openingNote) : '※ここに入れるのは<b>閉店時に数えた現金</b>です。開店時の金額（レジの「釣銭準備金」）ではありません。'}</div>
+    <p class="hint">${c.cashNote ? esc(c.cashNote) : '閉店後、<b>入金する分を封筒に分けてから</b>、残った現金を場所ごとに数えて入れてください。封筒の分は「今日の銀行入金」に入れます。'}</p>
+    ${c.cashDetail ? `<div class="sub"><h3>${esc(c.places[0])}</h3><p class="hint">棒金は本数、お札とばらの硬貨は枚数を入れてください。合計は自動で出ます。0の欄は空欄でOKです。</p>
+      <div class="grid">${DENOMS.map((x) => numField('cashDetail.' + x[0], x[1], x[3])).join('')}
+      <div class="f full"><span style="font-size:13px;color:var(--sub)">${esc(c.places[0])}の合計（自動）</span><div class="box" id="detailTotal">—</div></div></div></div>` : ''}
+    <div class="grid">${c.places.filter((k, i) => !(c.cashDetail && i === 0)).map((k) => numField('cashPlaces.' + k, k, '円')).join('')}
+      ${numField('deposit', c.depositLabel || '今日の銀行入金', '円')}${numField('cashOut', '現金支出（立替・購入など）', '円')}
+      ${numField('otherIn', 'その他現金入金（お店の外から入ったお金だけ。棒金をくずすのは入れない）', '円')}${txtField('cashOutMemo', '支出・入金の内容')}
       ${txtField('memo', '備考・両替メモ', true)}</div>
     <div id="a-cash"></div>
     <label class="f full" id="reasonWrap" hidden>差異の理由（必須）<input class="txt" data-path="reason" data-text="1" value="${esc(input.reason || '')}"></label>
   </section>`;
   h += `<section class="card"><h2><span class="n">6</span>確認</h2>
-    <div class="grid">${c.items.map((k) => numField('items.' + k, k + 'の販売数', '個')).join('')}</div>
+    <div class="grid">${c.items.map((k) => numField('items.' + k, k + 'の販売数', c.itemUnit || '個')).join('')}
+      ${(c.itemGroups || []).map((g) => g.parts.map((p) => numField('items.' + p, p + 'の販売数', c.itemUnit || '個')).join('') + `<p class="hint full">${esc(g.parts.join('・'))}は、LINEの報告では「${esc(g.name)}」の合計1行になります。</p>`).join('')}
+      ${(c.counts || []).map((x) => numField('counts.' + x.name, x.name, x.unit)).join('')}</div>
     <div class="checks">${c.checks.map((k) => `<label class="chk"><input type="checkbox" data-check="${esc(k)}" ${(input.checks || {})[k] ? 'checked' : ''}>${esc(k)} OK</label>`).join('')}</div>
   </section>
   <section class="card"><h2>LINEに送る文章（見本）</h2><pre class="out" id="preview"></pre></section>
@@ -242,7 +263,7 @@ function renderForm() {
       setPath(t.dataset.path, d === '' ? '' : Number(d));
     }
     if (t.dataset.path === 'staff') store_('staff_' + store, t.value);
-    if (/^cashPlaces\.|^deposit$|^cashOut$|^otherIn$|^refund$|^pays\.現金$/.test(t.dataset.path)) bigOk = false;
+    if (/^cashPlaces\.|^cashDetail\.|^deposit$|^cashOut$|^otherIn$|^refund$|^pays\.現金$/.test(t.dataset.path)) bigOk = false;
     calc(); saveDraft();
   }));
   $('form').querySelectorAll('input[data-check]').forEach((el) => el.addEventListener('change', (e) => { input.checks = input.checks || {}; input.checks[e.target.dataset.check] = e.target.checked; calc(); saveDraft(); }));
@@ -253,6 +274,7 @@ function renderForm() {
 function calc() {
   const c = ctx.cfg, taxIn = c.salesBasis === '税込';
   const r = computeReport(c, input, ctx);
+  if (c.cashDetail) { input.cashPlaces = input.cashPlaces || {}; input.cashPlaces[c.places[0]] = r.placeAmt[c.places[0]]; $('detailTotal').textContent = yen(r.placeAmt[c.places[0]]) + '円'; }
   $('dinnerbox').textContent = yen(taxIn ? r.dinnerNet * 1.1 : r.dinnerNet) + '円' + (taxIn ? '（税込）' : '');
   $('a-sales').innerHTML = `<div class="autos">
     <div class="auto">予算<b>${ctx.budget ? yen(ctx.budget) + '円' : '未設定'}</b></div>
@@ -265,7 +287,7 @@ function calc() {
     : `<div class="autos"><div class="auto">不明（自動）<b>${r.unknown}人</b></div><div class="auto">リピーター率<b>${pct(r.cust ? (Number(input.rep) || 0) / r.cust : NaN)}</b></div></div>`;
   $('a-labor').innerHTML = `<div class="autos"><div class="auto">予算<b>${ctx.laborBudget ? yen(ctx.laborBudget) + '円' : '未設定'}</b></div><div class="auto">人件費率<b>${pct(r.laborRate)}</b></div>
     <div class="auto" style="grid-column:1/-1">予算差額<b>${ctx.laborBudget ? `${signed(r.laborDiff)}円<span class="pill ${r.laborDiff >= 0 ? 'good' : 'bad'}">${r.laborDiff >= 0 ? '予算内' : '予算オーバー'}</span>` : '—'}</b></div></div>`;
-  $('a-pay').innerHTML = `<div class="autos"><div class="auto">内訳の合計${(ctx.cfg.outside || []).length ? '（デリバリー除く）' : ''}${r.refund ? '（払戻後）' : ''}<b>${yen(r.inPos - r.refund)}円</b></div><div class="auto">売上（税込）<b>${yen(r.posGross)}円</b></div></div>`
+  $('a-pay').innerHTML = `<div class="autos"><div class="auto">内訳の合計${(ctx.cfg.outside || []).length ? '（デリバリー除く）' : ''}<b>${yen(r.inPos)}円</b></div><div class="auto">売上（税込）<b>${yen(r.posGross)}円</b></div></div>`
     + (r.payOk ? '<div class="msg good">内訳と売上が合っています。</div>' : `<div class="msg warn">内訳（レジ分）が売上より${signed(r.payDiff)}円ずれています。</div>`);
   $('a-cash').innerHTML = `<div class="autos">
     <div class="auto">開店時の現金（前日の残高）<b>${r.hasOpening ? yen(ctx.opening) + '円' : '前日未入力'}</b></div>
@@ -279,6 +301,109 @@ function calc() {
   $('errs').innerHTML = r.errors.concat(r.warnings).length
     ? `<div class="msg ${r.errors.length ? 'bad' : 'warn'}">${r.errors.concat(r.warnings).map(esc).join('<br>')}</div>` : '';
   return r;
+}
+
+// ── 定時報告 ──
+$('openT').addEventListener('click', () => openTeiji($('date').value));
+function tGet(p) { const [a, b] = p.split('.'); return b ? (tinput[a] || {})[b] : tinput[a]; }
+function tSet(p, v) { const [a, b] = p.split('.'); if (b) { tinput[a] = tinput[a] || {}; tinput[a][b] = v; } else tinput[a] = v; }
+function tNum(path, label, unit, full, hint) {
+  const v = tGet(path);
+  return `<label class="f ${full ? 'full' : ''}">${esc(label)}<span class="inwrap"><input class="num" data-tpath="${esc(path)}" inputmode="numeric" pattern="[0-9]*" value="${v === '' || v == null ? '' : v}"><span class="unit">${unit}</span></span>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</label>`;
+}
+function openTeiji(dateKey) {
+  if (!store) return showLoginErr('店舗を選んでください。');
+  if (!dateKey) return showLoginErr('報告する日を選んでください。');
+  $('openT').disabled = true;
+  call('apiTeijiContext', store, $('pin').value, dateKey).then((c) => {
+    $('openT').disabled = false;
+    store_('lastStore', store); store_('pin_' + store, $('pin').value);
+    tctx = c; mode = 'teiji';
+    const hours = Object.keys(c.cfg.shareWeekday || {}).map(Number).sort((a, b) => a - b);
+    const nowH = new Date().getHours();
+    const past = hours.filter((h) => h <= nowH);
+    const dow = new Date(Number(dateKey.slice(0, 4)), Number(dateKey.slice(5, 7)) - 1, Number(dateKey.slice(8, 10))).getDay();
+    tinput = { date: dateKey, staff: store_('staff_' + store) || '', time: past.length ? past[past.length - 1] : hours[0], holiday: dow === 0 || dow === 6,
+      sales: '', labor: '', cust: '', rep: '', newc: '', resv: '', counts: {} };
+    $('login').hidden = true; $('done').hidden = true; $('formArea').hidden = true; $('bar').hidden = true; $('teijiArea').hidden = false;
+    document.querySelector('header h1').textContent = '定時報告';
+    $('who').textContent = `${c.cfg.displayName}｜${dateKey.slice(5).replace('-', '/')}`;
+    renderTeiji(); window.scrollTo(0, 0);
+  }).catch((e) => { $('openT').disabled = false; showLoginErr(e.message || String(e)); });
+}
+function renderTeiji() {
+  const c = tctx.cfg, taxIn = c.teijiBasis === '税込';
+  const hours = Object.keys(c.shareWeekday || {}).map(Number).sort((a, b) => a - b);
+  const useResv = (c.resvHours || []).indexOf(Number(tinput.time)) >= 0;
+  let h = `<section class="card"><h2><span class="n">1</span>報告の時間</h2>
+    <div class="times">${hours.map((x) => `<button class="st" type="button" data-time="${x}" aria-pressed="${Number(tinput.time) === x}">${x}時${(tctx.sent || []).indexOf(x) >= 0 ? '✓' : ''}</button>`).join('')}</div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="tHoliday" ${tinput.holiday ? 'checked' : ''}>土日祝として計算する（祝日はチェックを入れる）</label>
+    ${(tctx.sent || []).length ? '<p class="hint">✓ はこの日にもう送った時間です。同じ時間で送ると上書きします。</p>' : ''}
+    <div class="grid" style="margin-top:8px">${`<label class="f full">担当者<input class="txt" data-tpath="staff" data-text="1" value="${esc(tinput.staff)}"></label>`}</div></section>`;
+  h += `<section class="card"><h2><span class="n">2</span>今の売上と人件費</h2><div class="grid">
+    ${tNum('sales', taxIn ? '総売上（税込）' : '純売上（税抜）', '円', true, c.teijiSalesLabel)}
+    ${tNum('labor', 'ここまでの人件費', '円', true, '時給×ここまで働いた時間の合計')}
+    ${useResv ? tNum('resv', 'この後の夜の予約人数', '人', true, '予約がなければ0') : ''}</div></section>`;
+  h += `<section class="card"><h2><span class="n">3</span>お客様・数える項目</h2><div class="grid">
+    ${tNum('cust', '客数', '人')}${tNum('rep', 'リピーター', '人')}${tNum('newc', '新規', '人')}
+    ${(c.teijiCounts || []).map((x) => tNum('counts.' + x.name, x.name, x.unit)).join('')}</div></section>`;
+  h += `<section class="card"><h2>着地見込み（自動）</h2><div id="tres"></div></section>
+    <section class="card"><h2>LINEに送る文章（見本）</h2><pre class="out" id="tpreview"></pre></section>
+    <div id="terrs"></div>
+    <button class="btn" id="tsend" type="button">送信する</button>
+    <button class="link" id="tback" type="button">店舗・日付を選び直す</button>`;
+  $('tform').innerHTML = h;
+  $('tform').querySelectorAll('[data-time]').forEach((b) => b.addEventListener('click', () => { tinput.time = Number(b.dataset.time); renderTeiji(); }));
+  $('tHoliday').addEventListener('change', (e) => { tinput.holiday = e.target.checked; tcalc(); });
+  $('tform').querySelectorAll('input[data-tpath]').forEach((el) => el.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.text) { tSet(t.dataset.tpath, t.value); if (t.dataset.tpath === 'staff') store_('staff_' + store, t.value); }
+    else {
+      const half = t.value.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+      const d = half.replace(/[^0-9]/g, '');
+      tSet(t.dataset.tpath, d === '' ? '' : Number(d));
+    }
+    tcalc();
+  }));
+  $('tsend').addEventListener('click', tsubmit);
+  $('tback').addEventListener('click', backToLogin);
+  tcalc();
+}
+function tcalc() {
+  const r = computeTeiji(tctx.cfg, tinput, tctx);
+  const good = r.gap != null && r.gap >= 0;
+  $('tres').innerHTML = `<div class="autos">
+    <div class="auto">本日の予算<b>${tctx.budget ? yen(tctx.budget) + '円' : '未設定'}</b></div>
+    <div class="auto">純売上（税抜）<b>${r.net != null ? yen(r.net) + '円' : '—'}</b></div>
+    <div class="auto">着地見込み<b class="big">${r.forecast != null ? yen(r.forecast) + '円' : '—'}</b></div>
+    <div class="auto">予算との差<b class="big">${r.gap != null ? signed(r.gap) + '円' : '—'}${r.gap != null ? `<span class="pill ${good ? 'good' : 'bad'}">${good ? '届く' : '届かない'}</span>` : ''}</b></div>
+    <div class="auto">人件費率（今）<b>${pct(r.laborRate)}</b></div>
+    <div class="auto">人件費率の見込み<b>${pct(r.fLaborRate)}</b></div></div>
+    ${r.action ? `<div class="msg ${good ? 'good' : 'warn'}"><div class="act">次の一手：${esc(r.action)}</div></div>` : ''}
+    ${r.method ? `<p class="hint">見込みの出し方：${esc(r.method)}${r.early ? '。この時間の見込みは日によってぶれやすいので、目安です' : ''}</p>` : ''}`;
+  $('tpreview').textContent = r.lineText;
+  $('terrs').innerHTML = r.errors.length ? `<div class="msg bad">${r.errors.map(esc).join('<br>')}</div>` : '';
+  return r;
+}
+function tsubmit() {
+  if (busy) return;
+  const r = tcalc();
+  if (r.errors.length) { $('terrs').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  busy = true; $('tsend').disabled = true; $('tsend').textContent = '送信中…';
+  call('apiTeijiSubmit', store, $('pin').value, tinput).then((res) => {
+    busy = false; $('tsend').disabled = false; $('tsend').textContent = '送信する';
+    if (!res.ok) { $('terrs').innerHTML = `<div class="msg bad">${(res.errors || []).map(esc).join('<br>')}</div>`; return; }
+    if ((tctx.sent || []).indexOf(Number(tinput.time)) < 0) tctx.sent = (tctx.sent || []).concat([Number(tinput.time)]);
+    $('out').textContent = res.lineText; $('doneWarn').innerHTML = '';
+    $('teijiArea').hidden = true; $('done').hidden = false; window.scrollTo(0, 0);
+  }).catch((e) => {
+    busy = false; $('tsend').disabled = false; $('tsend').textContent = '送信する';
+    $('terrs').innerHTML = `<div class="msg bad">送信できませんでした。電波の良いところで、もう一度「送信する」を押してください。（${esc(e.message || e)}）</div>`;
+  });
+}
+function backToLogin() {
+  $('formArea').hidden = true; $('teijiArea').hidden = true; $('bar').hidden = true; $('done').hidden = true; $('login').hidden = false;
+  $('who').textContent = ''; document.querySelector('header h1').textContent = '閉店報告'; mode = 'close';
 }
 
 // ── 送信 ──
@@ -324,7 +449,14 @@ $('copy').addEventListener('click', () => {
   const fb = () => { const rg = document.createRange(); rg.selectNodeContents($('out')); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); $('copy').textContent = '文章を選択しました。長押しでコピー'; };
   try { navigator.clipboard.writeText(t).then(ok, fb); } catch (e) { fb(); }
 });
-$('again').addEventListener('click', () => openForm(input.date));
+$('again').addEventListener('click', () => {
+  if (mode !== 'teiji') return openForm(input.date);
+  // 次の定時報告へ：担当者と日付は残し、時間は次の時間にして数字は空にする
+  const hours = Object.keys(tctx.cfg.shareWeekday || {}).map(Number).sort((a, b) => a - b);
+  const next = hours.find((x) => x > Number(tinput.time));
+  tinput = { date: tinput.date, staff: tinput.staff, time: next || tinput.time, holiday: tinput.holiday, sales: '', labor: '', cust: '', rep: '', newc: '', resv: '', counts: {} };
+  $('done').hidden = true; $('teijiArea').hidden = false; renderTeiji(); window.scrollTo(0, 0);
+});
 </script>
 </body>
 </html>
