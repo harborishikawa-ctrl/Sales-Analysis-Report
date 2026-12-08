@@ -219,7 +219,7 @@ function renderForm() {
     ${c.weather === 'あり' ? txtField('weather', '天気') + txtField('event', '近隣イベント') : ''}</div></section>`;
   h += `<section class="card"><h2><span class="n">1</span>売上</h2><div class="grid">
     ${numField('sales', c.salesLabel || (taxIn ? '総売上（税込・食券機の数字）' : '純売上（税抜・レジの日報）'), '円', true)}
-    ${numField('lunchSales', 'ランチの売上' + (taxIn ? '（税込）' : ''), '円')}${numField('lunchCust', 'ランチの客数', '人')}
+    ${numField('lunchSales', 'ランチの売上' + (taxIn ? '（税込。総売上と同じく税込で）' : '（税抜）'), '円')}${numField('lunchCust', 'ランチの客数', '人')}
     <div class="f"><span style="font-size:13px;color:var(--sub)">ディナーの売上（自動）</span><div class="box" id="dinnerbox">—</div></div>
     ${numField('dinnerCust', 'ディナーの客数', '人')}
     ${c.lunchTime ? `<p class="hint full">ランチ ${esc(c.lunchTime)}／ディナー ${esc(c.dinnerTime)}</p>` : ''}

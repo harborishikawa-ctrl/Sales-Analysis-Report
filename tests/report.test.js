@@ -75,6 +75,21 @@ near(r5.diff, -40, '12/5 現金差異');
 has(r5.lineText, '人件費率 28.0%（予算 30.0%）', '12/5 LINE');
 has(r5.lineText, '売上に対して 約3,600円の余裕（売上に合わせた目安 54,700円）', '12/5 LINE');
 
+// ── 鰻川田：入力は税込（総売上・ランチとも）、出力は税抜。デリバリーはレジの売上に入っていて8%
+const kawata = { store: '鰻川田', displayName: '鰻 川田', salesBasis: '税込', places: ['実現金在高'],
+  pays: ['現金', 'クレジットカード', 'PayPay', 'QRコード決済（PayPay以外）', '電子マネー', 'デリバリー（UberEats）', 'Rocket Now'],
+  outside: [], inPosDelivery: ['デリバリー（UberEats）', 'Rocket Now'], checks: [], items: [], counts: [], itemGroups: [] };
+const rk = G.computeReport(kawata, { date: '2026-12-06', staff: 'テスト', sales: 128410, lunchSales: 68320, lunchCust: 20, dinnerCust: 11, labor: 36400,
+  pays: { 現金: 26550, クレジットカード: 68040, PayPay: 9700, 'QRコード決済（PayPay以外）': 10430, 電子マネー: 11160, 'Rocket Now': 2530 },
+  cashPlaces: { 実現金在高: 295842 }, cashOut: 91 }, { budget: 200000, laborBudget: 50000, opening: 269383 });
+near(rk.net, 116779.4, '川田 純売上（税抜）');
+near(rk.lunchNet, 62109.1, '川田 ランチ（税込68,320 → 税抜）');
+has(rk.lineText, '■ランチ・ディナー（税抜）', '出力は税抜と書く');
+const kt = G.computeTeiji(Object.assign({}, kawata, { teijiBasis: '税込', teijiCounts: [], resvHours: [15, 17], dinnerUnit: 4200, walkin: 0, wage: 1328,
+  shareWeekday: G.parseShares('13:20.5,15:30.2,17:35.8,19:68.1,21:97.6'), shareHoliday: G.parseShares('13:23.2,15:27.6,17:27.6,19:70.3,21:94.5') }),
+  { date: '2026-12-06', time: 15, holiday: true, sales: 68320, resv: 10, labor: 15000 }, { budget: 200000, laborBudget: 50000 });
+eq(kt.forecast, 104100, '川田 定時（税込で入れて税抜で見込む）：62,109＋10人×4,200');
+
 // ── 予算がない日は、予算未設定と出す
 const r0 = G.computeReport(rinjin, { date: '2026-12-06', staff: 'テスト', sales: 110000, labor: 30000, pays: { 現金: 110000 },
   cashPlaces: { '金庫（棒金含む）': 100000 } }, { budget: null, laborBudget: null, opening: 0 });
