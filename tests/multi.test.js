@@ -299,4 +299,25 @@ const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getShee
   }
 }
 
+// ── 8. 棚卸の「区分」列：消耗品は月末棚卸（原価）から除く／空欄は食材扱いでチェックに出す ─────
+{
+  const sb = { module: { exports: {} } }; vm.createContext(sb); vm.runInContext(CODE, sb);
+  const H = sb.module.exports;
+  const head = ['業者', '商品名', '単価', '単位', '個数', '金額', 'メモ', '区分'];
+  const v = [head,
+    ['A', '豚ロース', 1000, 'kg', 3, 3000, '', '食材'],
+    ['B', 'ダスター', 500, '袋', 2, 1000, '', '消耗品'],
+    ['C', 'パン粉', 200, '袋', 5, 1000, '', ''],
+    ['', '', '', '', '', 5000, '', '']];
+  const f = v.map((r, i) => r.map((x, j) => (i === 4 && j === 5 ? '=SUM(F2:F4)' : (j === 5 && i > 0 ? `=C${i + 1}*E${i + 1}` : ''))));
+  const r = H.parseInventory(v, f);
+  eq(r.total, 4000, '区分あり：食材＋空欄だけを合計（消耗品を除く）');
+  eq(r.supplies, 1000, '区分あり：消耗品の金額');
+  eq(r.hasCategory, true, '区分列を見つける');
+  eq(r.issues.filter((x) => x.cell === 'H4').length, 1, '区分が空欄の行はチェックに出す');
+  const old = H.parseInventory(v.map((row) => row.slice(0, 7)), f.map((row) => row.slice(0, 7)));
+  eq(old.total, 5000, '区分列がないときは前と同じく全商品を合計');
+  eq(old.hasCategory, false, '区分列なし');
+}
+
 console.log(`OK: ${pass}件のテストに合格しました（3店舗まとめ版）`);

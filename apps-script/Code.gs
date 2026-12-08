@@ -220,19 +220,31 @@ function parsePurchaseSheet(values, dateKey) {
   return { byDate, suppliers, excluded };
 }
 
-/** 棚卸シート：単価×個数で合計を出し直し、シート上の合計とずれていないか確認する */
+/** 棚卸シート：単価×個数で合計を出し直し、シート上の合計とずれていないか確認する。
+ *  1行目に「区分」の列があれば、「消耗品」の行は合計（原価計算用）から除く。空欄は食材として数える。 */
 function parseInventory(values, formulas) {
   const issues = [];
   let total = 0;
+  let supplies = 0;
   let sheetTotal = null;
+  const header = (values[0] || []).map((v) => normText(v));
+  const catCol = header.indexOf('区分');
   for (let r = 1; r < values.length; r++) {
     const f = String((formulas[r] || [])[5] || '');
     if (/^=SUM\(/i.test(f)) { sheetTotal = values[r][5]; continue; }
     const price = values[r][2], qty = values[r][4], amount = values[r][5];
     if (!isNumber(price) || !isNumber(qty)) continue;
     const calc = price * qty;
-    total += calc;
     const name = values[r][1];
+    const cat = catCol >= 0 ? normText(values[r][catCol]) : '';
+    if (cat === '消耗品') supplies += calc;
+    else {
+      total += calc;
+      if (catCol >= 0 && cat !== '食材' && (calc !== 0 || name)) {
+        const col = String.fromCharCode(65 + catCol);
+        issues.push({ sheet: '棚卸', cell: `${col}${r + 1}`, msg: `${name}：区分が「${cat || '空欄'}」です。食材として原価に入れています。消耗品なら「消耗品」と入力してください。` });
+      }
+    }
     if (isNumber(amount) && Math.abs(calc - amount) >= 1) {
       issues.push({ sheet: '棚卸', cell: `F${r + 1}`, msg: `${name}：単価×個数＝${round0(calc)}円ですが、金額欄は${round0(amount)}円です（数式：${f}）。` });
     }
@@ -240,7 +252,7 @@ function parseInventory(values, formulas) {
       issues.push({ sheet: '棚卸', cell: `C${r + 1}`, msg: `${name}：単価が${price}円です。仮の単価の可能性があります。` });
     }
   }
-  return { total, sheetTotal: isNumber(sheetTotal) ? sheetTotal : null, issues };
+  return { total, supplies, hasCategory: catCol >= 0, sheetTotal: isNumber(sheetTotal) ? sheetTotal : null, issues };
 }
 
 /** 数式の参照を「自分の行からのずれ」に直して、行ごとの数式を比べられる形にする */
@@ -734,7 +746,7 @@ function collectStore(st, weekChoice, todayKey) {
       const invEnd = prev.inventory ? prev.inventory.total : null;
       const pm = prevMonthFigures(prev.days, prev.purchaseByDate, prev.prevInventory, invEnd, layout);
       Object.assign(values, pm);
-      notes.push(`先月の実際原価率：（月初棚卸 ${round0(num(pm.detail.prevInventoryStart))} ＋ 仕入 ${round0(pm.detail.purchase)} − 月末棚卸 ${round0(num(invEnd))}）÷ 売上 ${round0(pm.detail.sales)}。月末棚卸は単価×個数で計算し直した値です。`);
+      notes.push(`先月の実際原価率：（月初棚卸 ${round0(num(pm.detail.prevInventoryStart))} ＋ 仕入 ${round0(pm.detail.purchase)} − 月末棚卸 ${round0(num(invEnd))}）÷ 売上 ${round0(pm.detail.sales)}。月末棚卸は単価×個数で計算し直した値です。${prev.inventory && prev.inventory.hasCategory ? `区分「消耗品」の${round0(prev.inventory.supplies)}円は除いています。` : '棚卸シートに「区分」列がないため、全商品を含めています。'}`);
     } else {
       notes.push('先月の営業分析表のリンクがないため、先月の実際原価率・先月客単価は書き込みません。');
     }
