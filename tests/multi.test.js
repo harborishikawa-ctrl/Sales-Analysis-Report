@@ -288,9 +288,14 @@ const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getShee
     const row = res.slice(start).find((r) => r[0] === '期間仕入れ率');
     eq(row[3], `${Math.round(g.values.periodPurchaseRate * 1000) / 10}%`, `${store}：仕入れ率は FOOD・DRINK のみ`);
     // 照合：消耗品込みの合計と比べるので、前と同じ件数しか出ない（消耗品のせいで毎日ずれが出ない）
-    const before = H.checkDays(days, all, layout, {}).filter((x) => x.msg.includes('FOOD・DRINK・消耗品シートの合計')).length;
+    // 照合：Z列が「消耗品込み」でも「消耗品抜き」でも合っていればOK。どちらとも合わない日だけ出る
+    const sup = {}; for (const [k, v] of Object.entries(all)) sup[k] = v - (fd[k] || 0);
+    const both = days.filter((d) => Math.abs((+d.purchaseZ || 0) - (all[d.key] || 0)) >= 1 && Math.abs((+d.purchaseZ || 0) - (fd[d.key] || 0)) >= 1).length;
     const chk = env.tool.getSheetByName('チェック結果').v.filter((r) => r[0] === store && String(r[3]).includes('FOOD・DRINK・消耗品シートの合計')).length;
-    eq(chk, before, `${store}：仕入欄の照合は消耗品込み（${chk}件）`);
+    eq(chk, both, `${store}：仕入欄の照合（込み・抜きのどちらとも合わない日だけ：${chk}件）`);
+    // 12月のように Z列が消耗品抜きになった日は、ずれとして出ない
+    const dz = days.map((d) => Object.assign({}, d, { purchaseZ: fd[d.key] || 0 }));
+    eq(H.checkDays(dz, fd, layout, { suppliesByDate: sup }).filter((x) => x.msg.includes('仕入が')).length, 0, `${store}：Z列が消耗品抜きでも照合でずれが出ない`);
   }
 }
 

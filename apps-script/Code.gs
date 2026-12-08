@@ -352,11 +352,13 @@ function checkDays(days, purchaseByDate, layout, opts) {
     if (num(d.sales) > 0 && !isNumber(d.labor)) {
       issues.push({ sheet: '営業分析表', cell: `${c.labor}${d.row}`, msg: `${label}：売上はありますが、人件費が入っていません。` });
     }
-    // 営業分析表の仕入（Z列）と、FOOD・DRINK・消耗品シートの合計（Z列は消耗品込みのため、照合は消耗品を足して行う）
+    // 営業分析表の仕入（Z列）と、仕入シートの合計の照合。
+    // Z列は「消耗品込み」（2026年11月まで）と「消耗品抜き」（12月から）のどちらでもよい
     const supplies = (opts && opts.suppliesByDate && opts.suppliesByDate[d.key]) || 0;
-    const actual = (purchaseByDate[d.key] || 0) + supplies;
+    const food = purchaseByDate[d.key] || 0;
+    const actual = food + supplies;
     const z = num(d.purchaseZ);
-    if (Math.abs(z - actual) >= 1) {
+    if (Math.abs(z - actual) >= 1 && Math.abs(z - food) >= 1) {
       issues.push({ sheet: '営業分析表', cell: `${c.purchase}${d.row}`, msg: `${label}：仕入が${round0(z)}円ですが、FOOD・DRINK・消耗品シートの合計は${round0(actual)}円です（差 ${signed(z - actual)}円）。このツールはシートの合計を使い、仕入れ率は消耗品を除いて計算します。` });
     }
     // 現金差異：レジ現金 −（前日レジ現金 ＋ 現金売上）＋ 入金（現金管理の列がある店舗だけ）
