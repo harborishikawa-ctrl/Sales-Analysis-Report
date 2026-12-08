@@ -27,7 +27,8 @@ const STORE_LAYOUTS = {
     prevInventoryCell: 'AA2', prevInventoryLabel: { cell: 'Z2', text: '前月棚卸' },
     // 数式が入っているはずの列（手入力の上書き・数式の抜けを探す）
     formulaCheckCols: ['E', 'G', 'H', 'L', 'M', 'N', 'Q', 'R', 'S', 'W', 'X', 'Z', 'AA', 'AC', 'AG', 'AP', 'AQ', 'AR'],
-    purchaseSheets: ['FOOD', 'DRINK', '消耗品'],
+    purchaseSheets: ['FOOD', 'DRINK'],          // 原価（仕入れ率）に入れる仕入
+    suppliesSheets: ['消耗品'],                 // 原価に入れない（営業分析表の仕入欄との照合だけに使う）
     purchaseSummarySheet: '仕入管理表',
     purchaseSummaryCheckCols: ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'],
     inventorySheet: '棚卸',
@@ -47,7 +48,8 @@ const STORE_LAYOUTS = {
     headerChecks: { J4: 'ランチ', K4: 'ディナー', L4: 'テイクアウト', N4: '日計(税抜)', Q4: 'ランチ日計', R4: 'ディナー日計' },
     prevInventoryCell: 'AC2', prevInventoryLabel: { cell: 'AB2', text: '前月棚卸' },
     formulaCheckCols: ['E', 'G', 'H', 'M', 'N', 'O', 'P', 'S', 'T', 'U', 'Y', 'Z', 'AB', 'AC', 'AD', 'AG', 'AH', 'AI'],
-    purchaseSheets: ['FOOD', 'DRINK', '消耗品'],
+    purchaseSheets: ['FOOD', 'DRINK'],          // 原価（仕入れ率）に入れる仕入
+    suppliesSheets: ['消耗品'],                 // 原価に入れない（営業分析表の仕入欄との照合だけに使う）
     purchaseSummarySheet: '仕入管理表',
     purchaseSummaryCheckCols: ['C', 'D', 'E', 'F', 'H', 'J', 'K'],
     inventorySheet: '棚卸',
@@ -63,7 +65,8 @@ const STORE_LAYOUTS = {
     headerChecks: { J4: 'ランチ', K4: 'ディナー', L4: '日計(税抜)', O4: 'ランチ日計', P4: 'ディナー日計' },
     prevInventoryCell: 'AA2', prevInventoryLabel: { cell: 'Z2', text: '前月棚卸' },
     formulaCheckCols: ['E', 'G', 'H', 'L', 'M', 'N', 'Q', 'R', 'S', 'W', 'X', 'Z', 'AA', 'AB', 'AE', 'AF', 'AG'],
-    purchaseSheets: ['FOOD', 'DRINK', '消耗品'],
+    purchaseSheets: ['FOOD', 'DRINK'],          // 原価（仕入れ率）に入れる仕入
+    suppliesSheets: ['消耗品'],                 // 原価に入れない（営業分析表の仕入欄との照合だけに使う）
     purchaseSummarySheet: '仕入管理表',
     purchaseSummaryCheckCols: ['C', 'D', 'E', 'F', 'H', 'J', 'K'],
     inventorySheet: '棚卸',
@@ -349,11 +352,12 @@ function checkDays(days, purchaseByDate, layout, opts) {
     if (num(d.sales) > 0 && !isNumber(d.labor)) {
       issues.push({ sheet: '営業分析表', cell: `${c.labor}${d.row}`, msg: `${label}：売上はありますが、人件費が入っていません。` });
     }
-    // 営業分析表の仕入（Z列）と、FOOD・DRINK・消耗品シートの合計
-    const actual = purchaseByDate[d.key] || 0;
+    // 営業分析表の仕入（Z列）と、FOOD・DRINK・消耗品シートの合計（Z列は消耗品込みのため、照合は消耗品を足して行う）
+    const supplies = (opts && opts.suppliesByDate && opts.suppliesByDate[d.key]) || 0;
+    const actual = (purchaseByDate[d.key] || 0) + supplies;
     const z = num(d.purchaseZ);
     if (Math.abs(z - actual) >= 1) {
-      issues.push({ sheet: '営業分析表', cell: `${c.purchase}${d.row}`, msg: `${label}：仕入が${round0(z)}円ですが、FOOD・DRINK・消耗品シートの合計は${round0(actual)}円です（差 ${signed(z - actual)}円）。このツールはシートの合計を使います。` });
+      issues.push({ sheet: '営業分析表', cell: `${c.purchase}${d.row}`, msg: `${label}：仕入が${round0(z)}円ですが、FOOD・DRINK・消耗品シートの合計は${round0(actual)}円です（差 ${signed(z - actual)}円）。このツールはシートの合計を使い、仕入れ率は消耗品を除いて計算します。` });
     }
     // 現金差異：レジ現金 −（前日レジ現金 ＋ 現金売上）＋ 入金（現金管理の列がある店舗だけ）
     if (!c.cashDiff) return;
@@ -536,7 +540,7 @@ function setup() {
       ['7. 本部の報告書で、手入力の欄（口コミ・SNS・施策・振り返りなど）を書いて、リンクを提出する'],
       [''],
       ['・1週目を書き直したいときなど、特定の週にしたいときだけ「実行」シートで週を選んでください。終わったら「自動」に戻してください。'],
-      ['・仕入は、営業分析表の仕入欄ではなく、FOOD・DRINK・消耗品シートの合計を使います。'],
+      ['・仕入は、営業分析表の仕入欄ではなく、FOOD・DRINKシートの合計を使います（消耗品は原価に入れません）。'],
       ['・本部の報告書で数式が入っている欄には書き込みません。行・列・書式・報告期間の欄にも触れません。'],
       ['・黄色のセルが入力するセル、青のセルは自動で表示されるセルです。'],
     ];
@@ -627,11 +631,20 @@ function loadAnalysis(url, layout, opts) {
       if (r.error) { issues.push({ sheet: name, cell: '', msg: r.error }); return; }
       Object.entries(r.byDate).forEach(([k, v]) => { purchaseByDate[k] = (purchaseByDate[k] || 0) + v; });
     });
+    // 消耗品：原価には入れない。営業分析表の仕入欄との照合だけに使う
+    const suppliesByDate = {};
+    (layout.suppliesSheets || []).forEach((name) => {
+      const p = sheetData(ss, name);
+      if (!p) return;
+      const r = parsePurchaseSheet(p.values, dateKey);
+      if (r.error) return;
+      Object.entries(r.byDate).forEach(([k, v]) => { suppliesByDate[k] = (suppliesByDate[k] || 0) + v; });
+    });
 
     const rows = parsed.days.map((d) => d.row);
     issues.push(...checkFormulaColumns(layout.analysisSheet, a.values, a.formulas, rows, layout.formulaCheckCols));
     issues.push(...findErrorCells(layout.analysisSheet, a.values, rows[0], rows[rows.length - 1] + 3));
-    issues.push(...checkDays(parsed.days, purchaseByDate, layout, opts));
+    issues.push(...checkDays(parsed.days, purchaseByDate, layout, Object.assign({}, opts, { suppliesByDate })));
     if (opts && layout.cols.cashDiff && parsed.days.length) {
       const first = parsed.days[0];
       const f = (a.formulas[first.row - 1] || [])[colIndex(layout.cols.cashDiff)];
@@ -875,7 +888,7 @@ function writeResultSheet(results, cfg) {
     add(['項目', 'セル', '本部の報告書の今の値', '書き込む値', '状態'], 'head');
     r.plan.forEach((p) => add([p.name, p.cell, fmtValue(p.current), fmtValue(p.value), p.status], p.status === '上書きする' ? 'warn' : 'auto'));
     const t = r.agg.period, c = r.agg.cumulative;
-    add(['参考（期間）', `売上 ${round0(t.sales)}／予算 ${round0(t.budget)}／人件費 ${round0(t.labor)}／仕入（FOOD・DRINK・消耗品）${round0(t.purchase)}`]);
+    add(['参考（期間）', `売上 ${round0(t.sales)}／予算 ${round0(t.budget)}／人件費 ${round0(t.labor)}／仕入（FOOD・DRINK、消耗品は除く）${round0(t.purchase)}`]);
     add(['参考（累計）', `${r.sKey.slice(0, 8)}01〜${r.eKey}：売上 ${round0(c.sales)}／予算 ${round0(c.budget)}／人件費 ${round0(c.labor)}／仕入 ${round0(c.purchase)}`]);
     r.notes.forEach((n) => add(['注意', n], 'warn'));
   });

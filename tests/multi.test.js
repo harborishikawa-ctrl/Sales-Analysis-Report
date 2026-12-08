@@ -262,4 +262,36 @@ const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getShee
   eq(env.hqOf('四郎吉').getSheetByName('2週目').writes.length, 0, '何も書き込まない');
 }
 
+
+// ── 7. 原価（仕入れ率）に消耗品を入れない／営業分析表の仕入欄との照合は消耗品込みで行う ─────
+{
+  const env = makeEnv('2026-11-16');
+  env.fillLinks(['四郎吉', '駄目な隣人', '鰻川田']);
+  env.call('runAggregate'); env.alerts.pop();
+  for (const store of Object.keys(FILES)) {
+    const { layout } = env.G.findLayout(store);
+    eq(layout.purchaseSheets.includes('消耗品'), false, `${store}：消耗品は原価に入れない`);
+    eq(layout.suppliesSheets.includes('消耗品'), true, `${store}：消耗品は照合用`);
+    // 自分で FOOD・DRINK だけを足した仕入れ率と、ツールの値が一致すること
+    const raw = JSON.parse(fs.readFileSync(FILES[store], 'utf8'));
+    const sb = { module: { exports: {} } }; vm.createContext(sb); vm.runInContext(CODE, sb);
+    const H = sb.module.exports; const DC = vm.runInContext('Date', sb);
+    const sheet = (n) => ({ values: raw[n].values.map((r) => r.map((x) => (x && x.__date ? new DC(x.__date + 'T00:00:00') : x))), formulas: raw[n].formulas });
+    const dk = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const a = sheet('営業分析表');
+    const days = H.parseAnalysis(a.values, a.formulas, layout, dk).days;
+    const sum = (names) => { const o = {}; for (const n of names) for (const [k, v] of Object.entries(H.parsePurchaseSheet(sheet(n).values, dk).byDate)) o[k] = (o[k] || 0) + v; return o; };
+    const fd = sum(['FOOD', 'DRINK']); const all = sum(['FOOD', 'DRINK', '消耗品']);
+    const g = H.aggregate(days, fd, '2026-11-09', '2026-11-15', layout);
+    const res = env.tool.getSheetByName('集計結果').v;
+    const start = res.findIndex((r) => r[0] === `■ ${store}（2週目）`);
+    const row = res.slice(start).find((r) => r[0] === '期間仕入れ率');
+    eq(row[3], `${Math.round(g.values.periodPurchaseRate * 1000) / 10}%`, `${store}：仕入れ率は FOOD・DRINK のみ`);
+    // 照合：消耗品込みの合計と比べるので、前と同じ件数しか出ない（消耗品のせいで毎日ずれが出ない）
+    const before = H.checkDays(days, all, layout, {}).filter((x) => x.msg.includes('FOOD・DRINK・消耗品シートの合計')).length;
+    const chk = env.tool.getSheetByName('チェック結果').v.filter((r) => r[0] === store && String(r[3]).includes('FOOD・DRINK・消耗品シートの合計')).length;
+    eq(chk, before, `${store}：仕入欄の照合は消耗品込み（${chk}件）`);
+  }
+}
+
 console.log(`OK: ${pass}件のテストに合格しました（3店舗まとめ版）`);
