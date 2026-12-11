@@ -140,7 +140,7 @@ function expected(G, env, store, s, e) {
   for (const n of layout.purchaseSheets) for (const [k, v] of Object.entries(H.parsePurchaseSheet(sheet(n).values, dk).byDate)) pb[k] = (pb[k] || 0) + v;
   return H.aggregate(p.days, pb, s, e, layout).values;
 }
-const CELL = { periodBudget: 'C14', periodSales: 'C15', periodPurchaseRate: 'C17', periodLaborRate: 'C18', cumPurchaseRate: 'E17', cumLaborRate: 'E18', lunchSales: 'H18', lunchCust: 'I18', dinnerSales: 'H19', dinnerCust: 'I19' };
+const CELL = { periodBudget: 'C14', periodSales: 'C15', periodAchievement: 'C16', periodPurchaseRate: 'C17', periodLaborRate: 'C18', cumPurchaseRate: 'E17', cumLaborRate: 'E18', lunchSales: 'H18', lunchCust: 'I18', dinnerSales: 'H19', dinnerCust: 'I19' };
 const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getSheetByName(week).cell(r, c); };
 
 // ── 1. 週の自動選択（関数単体） ───────────────────
@@ -182,7 +182,7 @@ const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getShee
   }
   env.call('runWrite');
   const done = env.alerts.pop();
-  ok(/四郎吉：9か所を書き込みました/.test(done), `書き込みのメッセージ：${done}`);
+  ok(/四郎吉：10か所を書き込みました/.test(done), `書き込みのメッセージ：${done}`);
   for (const store of Object.keys(FILES)) {
     const exp = expected(env.G, env, store, '2026-11-09', '2026-11-15');
     const ss = env.hqOf(store);
@@ -200,7 +200,7 @@ const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getShee
   // もう一度集計すると「同じ値（変更なし）」になる
   env.call('runAggregate'); env.alerts.pop();
   const statuses = env.tool.getSheetByName('集計結果').v.filter((r) => /^[A-Z]+\d+$/.test(String(r[1]))).map((r) => r[4]);
-  ok(statuses.length === 30 && statuses.every((x) => x === '同じ値（変更なし）' || x === '数式の欄のため書き込まない'), '2回目の集計では書き込む欄がない');
+  ok(statuses.length === 33 && statuses.every((x) => x === '同じ値（変更なし）' || x === '数式の欄のため書き込まない'), '2回目の集計では書き込む欄がない');
   env.call('runWrite');
   ok(/書き込む欄がありません/.test(env.alerts.pop()), '変更がなければ書き込まない');
 }
@@ -337,7 +337,7 @@ const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getShee
     .forEach(([a, b], i) => run.getRange(9 + i, 2, 1, 2).setValues([[env.D(a), env.D(b)]]));
   env.call('runAggregate');
   msg = env.alerts.pop();
-  ok(/鰻川田：2週目（11-09〜11-15）OneDriveのExcelに手で入力10か所/.test(msg), `OneDriveの店舗の集計メッセージ：${msg}`);
+  ok(/鰻川田：2週目（11-09〜11-15）OneDriveのExcelに手で入力11か所/.test(msg), `OneDriveの店舗の集計メッセージ：${msg}`);
   ok(/②では書き込みません/.test(msg), 'OneDriveの店舗は②で書き込まないと案内');
   const res = env.tool.getSheetByName('集計結果').v;
   const start = res.findIndex((r) => r[0] === '■ 鰻川田（2週目）');

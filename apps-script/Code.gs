@@ -90,6 +90,7 @@ function mealSales(day, layout, which) {
 const HQ_ITEMS_ALL_WEEKS = [
   { key: 'periodBudget', name: '期間予算', cell: 'C14', label: { cell: 'B14', text: '期間予算' } },
   { key: 'periodSales', name: '期間売上', cell: 'C15', label: { cell: 'B15', text: '期間売上' } },
+  { key: 'periodAchievement', name: '期間達成率', cell: 'C16', label: { cell: 'B16', text: '達成率' } },
   { key: 'periodPurchaseRate', name: '期間仕入れ率', cell: 'C17', label: { cell: 'B17', text: '期間仕入れ率' } },
   { key: 'periodLaborRate', name: '期間人件費率', cell: 'C18', label: { cell: 'B18', text: '期間人件費率' } },
   { key: 'cumPurchaseRate', name: '累計仕入れ率', cell: 'E17', label: { cell: 'D17', text: '累計仕入れ率' } },
@@ -421,6 +422,7 @@ function aggregate(days, purchaseByDate, start, end, layout) {
     period: p, cumulative: cum,
     values: {
       periodBudget: Math.round(p.budget), periodSales: Math.round(p.sales),
+      periodAchievement: rate(p.sales, p.budget),
       periodPurchaseRate: rate(p.purchase, p.sales), periodLaborRate: rate(p.labor, p.sales),
       cumPurchaseRate: rate(cum.purchase, cum.sales), cumLaborRate: rate(cum.labor, cum.sales),
       lunchSales: Math.round(p.lunch), lunchCust: p.lunchCust, dinnerSales: Math.round(p.dinner), dinnerCust: p.dinnerCust,
