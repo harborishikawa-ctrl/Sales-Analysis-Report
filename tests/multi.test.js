@@ -122,7 +122,7 @@ function makeEnv(today) {
     set.getRange(`${col}5`).setValue('');
     set.getRange(`${col}6`).setValue(on ? `https://docs.google.com/spreadsheets/d/id-hq-${CODE_OF[store]}-xxxxxxxxxxxxxxxx/edit` : '');
   });
-  return { G, call, alerts, docProps, tool, hq, fillLinks, hqOf: (store) => hq[`https://docs.google.com/spreadsheets/d/id-hq-${CODE_OF[store]}-xxxxxxxxxxxxxxxx/edit`] };
+  return { G, call, alerts, docProps, tool, hq, fillLinks, D, hqOf: (store) => hq[`https://docs.google.com/spreadsheets/d/id-hq-${CODE_OF[store]}-xxxxxxxxxxxxxxxx/edit`] };
 }
 const STORE_COLS = [['四郎吉', 'B'], ['駄目な隣人', 'C'], ['鰻川田', 'D']];
 
@@ -318,6 +318,47 @@ const cellVal = (ss, week, a1) => { const [r, c] = a1ToRC(a1); return ss.getShee
   const old = H.parseInventory(v.map((row) => row.slice(0, 7)), f.map((row) => row.slice(0, 7)));
   eq(old.total, 5000, '区分列がないときは前と同じく全商品を合計');
   eq(old.hasCategory, false, '区分列なし');
+}
+
+// ── 9. 本部の報告書がOneDriveのExcelの店舗（リンク空欄）：入力する値の一覧だけ出して、書き込まない ─────
+{
+  const env = makeEnv('2026-11-16');
+  env.fillLinks(['四郎吉', '駄目な隣人', '鰻川田']);
+  env.tool.getSheetByName('設定').getRange('D6').setValue('');
+  const run = env.tool.getSheetByName('実行');
+  eq(run.getRange('A9:A13').getValues().map((r) => r[0]), ['1週目', '2週目', '3週目', '4週目', '5週目'], '実行シートに週の期間の表');
+  // 期間が空欄なら、川田だけ集計できない（他の2店舗は集計できる）
+  env.call('runAggregate');
+  let msg = env.alerts.pop();
+  ok(/✖ 鰻川田/.test(msg) && /四郎吉：2週目/.test(msg), `期間が空欄：${msg}`);
+  ok(env.tool.getSheetByName('集計結果').v.some((r) => String(r[6]).includes('「実行」シートの「週の期間」')), '期間が空欄の理由を表示');
+  // 週の期間を入れる（本部のExcelの報告期間を写す）
+  [['2026-11-01', '2026-11-08'], ['2026-11-09', '2026-11-15'], ['2026-11-16', '2026-11-22'], ['2026-11-23', '2026-11-29'], ['2026-11-30', '2026-11-30']]
+    .forEach(([a, b], i) => run.getRange(9 + i, 2, 1, 2).setValues([[env.D(a), env.D(b)]]));
+  env.call('runAggregate');
+  msg = env.alerts.pop();
+  ok(/鰻川田：2週目（11-09〜11-15）OneDriveのExcelに手で入力10か所/.test(msg), `OneDriveの店舗の集計メッセージ：${msg}`);
+  ok(/②では書き込みません/.test(msg), 'OneDriveの店舗は②で書き込まないと案内');
+  const res = env.tool.getSheetByName('集計結果').v;
+  const start = res.findIndex((r) => r[0] === '■ 鰻川田（2週目）');
+  eq(res[start + 1].slice(0, 4), ['項目', 'セル', '入力する値', '状態'], '入力用の見出し');
+  const exp = expected(env.G, env, '鰻川田', '2026-11-09', '2026-11-15');
+  for (const [k, a1] of Object.entries(CELL)) {
+    const row = res.slice(start).find((r) => r[1] === a1);
+    eq(row[2], env.G.fmtValue ? env.G.fmtValue(exp[k]) : row[2], `鰻川田：${a1} の入力する値`);
+    eq(row[3], 'Excelに入力する', `鰻川田：${a1} は入力する`);
+  }
+  ok(env.docProps[`WEEKLY_REPORT_PLAN:鰻川田`] === undefined, 'OneDriveの店舗は書き込み計画を保存しない');
+  env.call('runWrite');
+  const done = env.alerts.pop();
+  ok(/四郎吉：\d+か所を書き込みました/.test(done) && !/鰻川田/.test(done), `②はGoogleの店舗だけ：${done}`);
+  eq(env.hqOf('鰻川田').getSheetByName('2週目').writes.length, 0, '鰻川田の報告書には書き込まない');
+  // 3店舗ともOneDriveなら、②は案内を出して止まる
+  env.tool.getSheetByName('設定').getRange('B6').setValue('');
+  env.tool.getSheetByName('設定').getRange('C6').setValue('');
+  env.call('runAggregate'); env.alerts.pop();
+  env.call('runWrite');
+  ok(/OneDriveのExcelの店舗は/.test(env.alerts.pop()), '全店OneDriveなら②は案内して止まる');
 }
 
 console.log(`OK: ${pass}件のテストに合格しました（3店舗まとめ版）`);

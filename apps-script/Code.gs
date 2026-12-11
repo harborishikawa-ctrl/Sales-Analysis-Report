@@ -538,6 +538,17 @@ function setup() {
     r.setColumnWidth(1, 160); r.setColumnWidth(2, 120);
   }
 
+  if (!r.getRange('A7').getValue()) {
+    r.getRange('A7').setValue('週の期間（本部の報告書がOneDriveのExcelの店舗だけに使います。月に1回、本部のExcelの「報告期間」を写してください）').setFontWeight('bold');
+    r.getRange('A8:C8').setValues([['週', '開始日', '終了日']]).setFontWeight('bold');
+    r.getRange(9, 1, WEEK_SHEETS.length, 1).setValues(WEEK_SHEETS.map((w) => [w]));
+    r.getRange(9, 2, WEEK_SHEETS.length, 2).setBackground(COLOR_INPUT)
+      .setDataValidation(SpreadsheetApp.newDataValidation().requireDate().build()).setNumberFormat('yyyy/mm/dd');
+  }
+  if (!s.getRange('A11').getValue()) {
+    s.getRange('A11').setValue('・本部の報告書がOneDriveのExcelの店舗は、本部の報告書のリンクを空欄にしてください。「集計結果」に、Excelに入力するセルと値の一覧を出します（Excelには自動で書き込みません）。');
+  }
+
   get('集計結果');
   get('チェック結果');
 
@@ -587,13 +598,17 @@ function readSettings() {
     };
     if (!st.analysisUrl && !st.hqUrl) { skipped.push(`${st.store}（リンクが空欄）`); continue; }
     if (!st.analysisUrl) throw new Error(`「設定」シートに、${st.store}の今月の営業分析表のリンクを入力してください。`);
-    if (!st.hqUrl) throw new Error(`「設定」シートに、${st.store}の本部の報告書のリンクを入力してください。`);
     stores.push(st);
   }
   if (!stores.length) throw new Error('「設定」シートにリンクが入っている店舗がありません。');
   let week = String(r.getRange('B3').getValue()).trim() || AUTO_WEEK;
   if (week !== AUTO_WEEK && WEEK_SHEETS.indexOf(week) < 0) throw new Error('「実行」シートの書き込む週を、「自動」か「1週目」〜「5週目」にしてください。');
-  return { stores, skipped, week };
+  const periods = r.getRange(9, 1, WEEK_SHEETS.length, 3).getValues().map((row) => ({
+    week: String(row[0]).trim(),
+    start: row[1] instanceof Date ? dateKey(row[1]) : '',
+    end: row[2] instanceof Date ? dateKey(row[2]) : '',
+  })).filter((x) => WEEK_SHEETS.indexOf(x.week) >= 0);
+  return { stores, skipped, week, periods };
 }
 
 function fileIdFromUrl(url) {
@@ -701,27 +716,37 @@ function readHqPeriods(hqSs) {
  * 1店舗分を集計して、書き込み計画をつくる（画面には何も表示しない。自動実行でも使えるようにするため）
  * weekChoice：'自動' または '1週目'〜'5週目'。todayKey：'yyyy-MM-dd'
  */
-function collectStore(st, weekChoice, todayKey) {
+function collectStore(st, weekChoice, todayKey, manualPeriods) {
   const layout = findLayout(st.store).layout;
   const notes = [];
+  // 本部の報告書のリンクが空欄＝OneDriveのExcel（自動では書き込めないので、入力する値の一覧だけを出す）
+  const manual = !st.hqUrl;
 
-  // 本部の報告書：書き込む週を決めて、その週のシートの今の値・数式を読む
-  const hqSs = SpreadsheetApp.openByUrl(st.hqUrl);
-  const periods = readHqPeriods(hqSs);
+  // 書き込む週を決める（Googleの報告書：各週シートの報告期間／OneDrive：「実行」シートの週の期間）
+  const hqSs = manual ? null : SpreadsheetApp.openByUrl(st.hqUrl);
+  const periods = manual ? (manualPeriods || []) : readHqPeriods(hqSs);
+  const periodPlace = manual ? '「実行」シートの「週の期間」' : '本部の報告書';
   let week = weekChoice;
   if (weekChoice === AUTO_WEEK) {
     const picked = pickWeek(periods, todayKey);
-    if (!picked) throw new Error(`本部の報告書に、報告期間が今日（${todayKey}）までに終わった週がありません。報告期間の欄か、設定のリンク（今月の報告書か）を確認してください。`);
+    if (!picked) throw new Error(`${periodPlace}に、報告期間が今日（${todayKey}）までに終わった週がありません。${manual ? '本部のExcelの報告期間を「実行」シートに入力してください。' : '報告期間の欄か、設定のリンク（今月の報告書か）を確認してください。'}`);
     week = picked.week;
   }
-  const hqSheet = hqSs.getSheetByName(week);
-  if (!hqSheet) throw new Error(`本部の報告書に「${week}」シートがありません。`);
-  const hqRange = hqSheet.getRange('A1:L75');
-  const hqValues = hqRange.getValues();
-  const hqFormulas = hqRange.getFormulas();
-  const hqStart = hqValues[4][7], hqEnd = hqValues[4][10]; // H5, K5
-  if (!(hqStart instanceof Date) || !(hqEnd instanceof Date)) throw new Error(`本部の報告書の「${week}」の報告期間（H5・K5）が空欄です。`);
-  const sKey = dateKey(hqStart), eKey = dateKey(hqEnd);
+  let hqValues = null, hqFormulas = null, sKey, eKey;
+  if (manual) {
+    const p = periods.find((x) => x.week === week);
+    if (!p || !p.start || !p.end) throw new Error(`${periodPlace}で、${week}の開始日・終了日が空欄です。`);
+    sKey = p.start; eKey = p.end;
+  } else {
+    const hqSheet = hqSs.getSheetByName(week);
+    if (!hqSheet) throw new Error(`本部の報告書に「${week}」シートがありません。`);
+    const hqRange = hqSheet.getRange('A1:L75');
+    hqValues = hqRange.getValues();
+    hqFormulas = hqRange.getFormulas();
+    const hqStart = hqValues[4][7], hqEnd = hqValues[4][10]; // H5, K5
+    if (!(hqStart instanceof Date) || !(hqEnd instanceof Date)) throw new Error(`本部の報告書の「${week}」の報告期間（H5・K5）が空欄です。`);
+    sKey = dateKey(hqStart); eKey = dateKey(hqEnd);
+  }
   if (eKey > todayKey) notes.push(`「${week}」の報告期間は${eKey}までで、まだ終わっていません。途中までの数字です。`);
 
   // 先月の営業分析表：1週目の先月の数字と、現金管理の列がある店舗の月初チェックだけに使う（それ以外は読まない）
@@ -753,6 +778,15 @@ function collectStore(st, weekChoice, todayKey) {
   }
 
   // 書き込み計画をつくる
+  if (manual) {
+    const plan = items.map((it) => {
+      const value = values[it.key];
+      const status = value === null || value === undefined ? '値がないため入力しない' : 'Excelに入力する';
+      return { name: it.name, cell: it.cell, label: it.label, current: '', value, status };
+    });
+    notes.push(`本部の報告書はOneDriveのExcelです。Excelの「${week}」タブに、上の表の「入力する値」を入力してください。Excelで数式が入っている欄（累計など）は入力しなくて大丈夫です。`);
+    return { store: st.store, hqUrl: '', manual: true, week, sKey, eKey, an, agg, plan, notes };
+  }
   const plan = items.map((it) => {
     const p = parseA1(it.cell);
     const lp = parseA1(it.label.cell);
@@ -790,7 +824,7 @@ function runAggregate() {
     clearPlans();
     const results = cfg.stores.map((st) => {
       try {
-        return collectStore(st, cfg.week, todayKey);
+        return collectStore(st, cfg.week, todayKey, cfg.periods);
       } catch (e) {
         return { store: st.store, error: e.message };
       }
@@ -798,7 +832,7 @@ function runAggregate() {
 
     const props = PropertiesService.getDocumentProperties();
     results.forEach((r) => {
-      if (r.error) return;
+      if (r.error || r.manual) return;
       props.setProperty(planPropKey(r.store), JSON.stringify({
         store: r.store, hqUrl: r.hqUrl, week: r.week, start: r.sKey, end: r.eKey, createdAt: new Date().toISOString(),
         items: r.plan.filter((x) => x.status === '書き込む' || x.status === '上書きする')
@@ -811,12 +845,14 @@ function runAggregate() {
 
     const lines = results.map((r) => {
       if (r.error) return `✖ ${r.store}：集計できませんでした（「集計結果」に理由があります）`;
+      if (r.manual) return `${r.store}：${r.week}（${r.sKey.slice(5)}〜${r.eKey.slice(5)}）OneDriveのExcelに手で入力${r.plan.filter((x) => x.status === 'Excelに入力する').length}か所・確認事項${r.an.issues.length}件`;
       const wr = r.plan.filter((x) => x.status === '書き込む').length;
       const ow = r.plan.filter((x) => x.status === '上書きする').length;
       return `${r.store}：${r.week}（${r.sKey.slice(5)}〜${r.eKey.slice(5)}）書き込む${wr}・上書き${ow}・確認事項${r.an.issues.length}件`;
     });
     if (cfg.skipped.length) lines.push(`集計しなかった店舗：${cfg.skipped.join('、')}`);
-    ui.alert(`集計しました。\n\n${lines.join('\n')}\n\n「集計結果」「チェック結果」シートを確認してから、「② 3店舗まとめて本部の報告書に書き込む」を押してください。`);
+    const anyManual = results.some((r) => r.manual);
+    ui.alert(`集計しました。\n\n${lines.join('\n')}\n\n「集計結果」「チェック結果」シートを確認してから、「② 3店舗まとめて本部の報告書に書き込む」を押してください。${anyManual ? '\nOneDriveのExcelの店舗は、「集計結果」の「入力する値」をExcelに入力してください（②では書き込みません）。' : ''}`);
   } catch (e) {
     ui.alert(`集計できませんでした。\n\n${e.message}`);
   }
@@ -828,7 +864,7 @@ function runWrite() {
   try {
     const props = PropertiesService.getDocumentProperties();
     const plans = STORE_ORDER.map((s) => props.getProperty(planPropKey(s))).filter((x) => x).map((x) => JSON.parse(x));
-    if (!plans.length) throw new Error('先に「① 3店舗まとめて集計する」を実行してください。');
+    if (!plans.length) throw new Error('Googleスプレッドシートの報告書に書き込む店舗がありません。先に「① 3店舗まとめて集計する」を実行してください。\nOneDriveのExcelの店舗は、「集計結果」の「入力する値」をExcelに手で入力してください。');
     const cfg = readSettings();
     plans.forEach((p) => {
       const st = cfg.stores.find((x) => x.store === p.store);
@@ -889,6 +925,10 @@ function writeResultSheet(results, cfg) {
   add(['店舗', '週', '期間', '書き込む', '上書きする', '確認事項', '状態'], 'head');
   results.forEach((r) => {
     if (r.error) { add([r.store, '', '', '', '', '', `集計できませんでした：${r.error}`], 'error'); return; }
+    if (r.manual) {
+      add([r.store, r.week, `${r.sKey}〜${r.eKey}（${r.agg.period.days}日間）`, r.plan.filter((x) => x.status === 'Excelに入力する').length, '—', r.an.issues.length, 'OneDriveのExcelに手で入力'], 'warn');
+      return;
+    }
     const wr = r.plan.filter((x) => x.status === '書き込む').length;
     const ow = r.plan.filter((x) => x.status === '上書きする').length;
     add([r.store, r.week, `${r.sKey}〜${r.eKey}（${r.agg.period.days}日間）`, wr, ow, r.an.issues.length, r.notes.length ? '注意あり（下を確認）' : 'OK'], ow ? 'warn' : 'auto');
@@ -899,8 +939,13 @@ function writeResultSheet(results, cfg) {
     if (r.error) return;
     add(['']);
     add([`■ ${r.store}（${r.week}）`, `営業分析表：${r.an.fileName}`], 'title');
-    add(['項目', 'セル', '本部の報告書の今の値', '書き込む値', '状態'], 'head');
-    r.plan.forEach((p) => add([p.name, p.cell, fmtValue(p.current), fmtValue(p.value), p.status], p.status === '上書きする' ? 'warn' : 'auto'));
+    if (r.manual) {
+      add(['項目', 'セル', '入力する値', '状態'], 'head');
+      r.plan.forEach((p) => add([p.name, p.cell, p.value === null || p.value === undefined ? '' : fmtValue(p.value), p.status], p.status === 'Excelに入力する' ? 'warn' : 'auto'));
+    } else {
+      add(['項目', 'セル', '本部の報告書の今の値', '書き込む値', '状態'], 'head');
+      r.plan.forEach((p) => add([p.name, p.cell, fmtValue(p.current), fmtValue(p.value), p.status], p.status === '上書きする' ? 'warn' : 'auto'));
+    }
     const t = r.agg.period, c = r.agg.cumulative;
     add(['参考（期間）', `売上 ${round0(t.sales)}／予算 ${round0(t.budget)}／人件費 ${round0(t.labor)}／仕入（FOOD・DRINK、消耗品は除く）${round0(t.purchase)}`]);
     add(['参考（累計）', `${r.sKey.slice(0, 8)}01〜${r.eKey}：売上 ${round0(c.sales)}／予算 ${round0(c.budget)}／人件費 ${round0(c.labor)}／仕入 ${round0(c.purchase)}`]);
@@ -941,6 +986,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     colIndex, parseA1, parseAnalysis, parsePurchaseSheet, parseInventory, normalizeFormula,
     checkFormulaColumns, findErrorCells, checkDays, checkMonthStartCash, aggregate, monthFigures, prevMonthFigures,
-    validatePeriod, findLayout, mealSales, pickWeek, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
+    validatePeriod, findLayout, mealSales, pickWeek, fmtValue, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
   };
 }
