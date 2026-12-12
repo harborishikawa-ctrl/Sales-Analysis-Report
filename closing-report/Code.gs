@@ -13,12 +13,14 @@
  * 暗証番号・リンクなどはコードに書かず、「設定」シートで管理する。
  */
 
+
 const STORES = ['四郎吉', '駄目な隣人', '鰻川田'];
 const SHEET_SETTINGS = '設定';
 const SHEET_BUDGET = '予算';
 const REC_PREFIX = '記録_';
 const TAX_STORE = 1.1;     // 店内の税率
 const TAX_DELIVERY = 1.08; // デリバリー（軽減税率）
+
 
 // 記録シートの列（左側は現金管理表と同じ並び）
 const REC_COLS = [
@@ -34,6 +36,7 @@ const REC_COLS = [
   ['pays', '売上内訳（税込）'], ['delivery', '外部デリバリー（税込）'], ['reason', '差異の理由'], ['items', '注力商品'],
   ['checks', '確認'], ['weather', '天気'], ['event', '近隣イベント'], ['inputJson', '入力内容'], ['submittedAt', '送信日時'],
 ];
+
 
 // 「設定」シートの行（店舗ごとに列）。初期値は初期設定のときに入る。
 const SETTING_ROWS = [
@@ -68,13 +71,15 @@ const SETTING_ROWS = [
   ['teijiCounts', '定時報告で数える項目（「名前:単位」をカンマ区切り）', ['10分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円', '10分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円,呼び込み来店者数:人', '15分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円']],
   ['shareWeekday', '着地の割合・平日（「時:その時間までに出ている％」をカンマ区切り）', ['13:25.7,15:50.5,17:50.5,19:66.6,21:90.7', '13:20.0,15:42.7,17:52.1,19:65.2,21:84.4', '13:20.5,15:30.2,17:35.8,19:68.1,21:97.6']],
   ['shareHoliday', '着地の割合・土日祝（「時:％」をカンマ区切り）', ['13:22.4,15:49.1,17:60.6,19:72.5,21:90.7', '13:17.6,15:46.8,17:59.8,19:71.6,21:87.8', '13:23.2,15:27.6,17:27.6,19:70.3,21:94.5']],
-  ['wage', '平均時給（円・早上がりの時間の目安に使う）', [1536, 1357, 1328]],
+  ['wage', '平均時給（円・早上がりの時間の目安に使う）', [1500, 1357, 1328]],
+  ['minLabor', '最低人件費（円・これより下げない。空欄なら使わない）', [31500, '', '']],
   ['decideFrom', '労働時間を減らす判断をはじめる時間（この時間の報告から）', [15, 15, 15]],
   ['pushLine', '「売上を取りに行く」にする目安（着地見込み÷予算が何％以上）', [90, 90, 90]],
   ['resvHours', '夜の予約人数で見込む報告の時間（カンマ区切り。空欄なら使わない）', ['', '', '15,17']],
   ['dinnerUnit', '夜の客単価（税抜・予約人数で見込むとき）', ['', '', 4200]],
   ['walkin', '予約なしで来る夜の売上（税抜・予約人数で見込むとき）', ['', '', 0]],
 ];
+
 
 // 金種ごとの入力（設定「金種ごとに入れる」が「あり」の店舗）。棒金は本数、お札とばらの硬貨は枚数（1本＝50枚）
 const DENOMS = [
@@ -83,6 +88,7 @@ const DENOMS = [
   ['y500', '500円玉（ばら）', 500, '枚'], ['y100', '100円玉（ばら）', 100, '枚'], ['y50', '50円玉（ばら）', 50, '枚'],
   ['y10', '10円玉（ばら）', 10, '枚'], ['y5', '5円玉', 5, '枚'], ['y1', '1円玉', 1, '枚'],
 ];
+
 
 /** 場所ごとの現金。金種ごとに入れる店舗は、最初の場所（金庫）を金種から計算する */
 function placeAmounts(cfg, input) {
@@ -96,9 +102,11 @@ function placeAmounts(cfg, input) {
   return out;
 }
 
+
 // ═══════════════════════════════════════════
 // 計算（スプレッドシートに依存しない部分。入力画面でも同じ関数を使う）
 // ═══════════════════════════════════════════
+
 
 /**
  * 閉店報告の計算とLINE文章の作成。
@@ -113,6 +121,7 @@ function computeReport(cfg, input, ctx) {
   const pays = cfg.pays || [];
   const outside = cfg.outside || [];
   const p = input.pays || {};
+
 
   // 売上
   const outsideGross = outside.reduce((a, k) => a + num(p[k]), 0);
@@ -138,6 +147,7 @@ function computeReport(cfg, input, ctx) {
   const laborTarget = isFinite(laborTargetRate) ? net * laborTargetRate : NaN;
   const laborDiff = isFinite(laborTarget) ? laborTarget - labor : NaN; // プラス＝余裕、マイナス＝多い
 
+
   // 売上内訳（税込）と売上の照合
   const payTotal = pays.reduce((a, k) => a + num(p[k]), 0);
   const inPos = pays.filter((k) => outside.indexOf(k) < 0).reduce((a, k) => a + num(p[k]), 0);
@@ -148,6 +158,7 @@ function computeReport(cfg, input, ctx) {
   const payDiff = inPos - posGross;
   const payOk = Math.abs(payDiff) <= Math.max(50, posGross * 0.005);
 
+
   // 現金
   const places = cfg.places || [];
   const placeAmt = placeAmounts(cfg, input);
@@ -157,6 +168,7 @@ function computeReport(cfg, input, ctx) {
   const theory = hasOpening ? ctx.opening + cashSales + num(input.otherIn) - num(input.cashOut) - num(input.deposit) : NaN;
   const diff = hasOpening ? counted - theory : NaN;
   const cashOk = hasOpening && Math.abs(diff) < 1;
+
 
   // 入力チェック（errors があると送信できない）
   const errors = [], warnings = [];
@@ -173,6 +185,7 @@ function computeReport(cfg, input, ctx) {
   if (grossBeforeRefund) errors.push(`売上が、売上内訳の合計より${yen(refund)}円（払戻と同じ金額）多くなっています。SalesViewの「販売金額」（払戻の前）を入れていませんか？「税込対象売上」（払戻を引いた後）を入れてください。`);
   else if (!payOk) warnings.push(`売上内訳の合計（レジ分 ${yen(inPos)}円）が、売上（税込 ${yen(posGross)}円）と${signed(payDiff)}円ずれています。入力を確認してください。`);
   if (budget <= 0) warnings.push('この日の予算が「予算」シートにありません。');
+
 
   // LINEの文章
   const d = String(input.date || '');
@@ -227,12 +240,14 @@ function computeReport(cfg, input, ctx) {
   if ((cfg.counts || []).length) block(['■その他'].concat(cfg.counts.map((x) => `${x.name} ${num((input.counts || {})[x.name])}${x.unit}`)));
   if (cfg.analysisUrl) block([`営業分析表：${cfg.analysisUrl}`]);
 
+
   return {
     net, grossInput, posNet, outsideGross, lunchNet, dinnerNet, cust, unknown, ach, cum, labor, laborRate, laborDiff, laborTarget, laborTargetRate,
     payTotal, inPos, posGross, payDiff, payOk, refund, placeAmt, counted, cashSales, nonCash: grossInput - cashSales,
     theory, diff, cashOk, hasOpening, bigDiff: hasOpening && Math.abs(diff) >= 10000, errors, warnings, lineText: L.join('\n'),
   };
 }
+
 
 /**
  * 現金の連鎖を計算し直す（現金管理表と同じ式）。records は日付順。
@@ -242,7 +257,10 @@ function computeReport(cfg, input, ctx) {
  * 定時報告：その時点の売上から、着地見込み・予算との差・次の一手を出す（入力画面とサーバーで同じ関数を使う）
  *   着地見込み = 今の純売上（税抜） ÷ その時間までにいつも出ている割合
  *   （予約人数で見込む時間は） = 今の純売上 + 夜の予約人数 × 夜の客単価 + 予約なしの夜の売上
- *   減らす人件費 = 人件費予算 × (1 − 着地見込み ÷ 売上予算) → ÷ 平均時給 で時間に直す（0.5時間単位）
+ *   使っていい人件費 = 着地見込み × (人件費予算 ÷ 売上予算)。ただし最低人件費より下げない
+ *   減らす人件費 = 人件費予算 − 使っていい人件費 → ÷ 平均時給 で時間に直す（0.5時間単位で切り上げ）
+ *   売上で取り返すなら = 予算との差（あと何円）÷ 今の客単価（あと何人）
+ *   ※シフトの予定人件費は、人件費予算どおりと見なす（らくしふの予定は取り込めないため）
  */
 function computeTeiji(cfg, input, ctx) {
   const n = (v) => (v === '' || v == null || !isFinite(Number(v)) ? null : Number(v));
@@ -264,6 +282,7 @@ function computeTeiji(cfg, input, ctx) {
   if (useResv && resv == null) errors.push('夜の予約人数を入れてください（予約がなければ0）。');
   if (time != null && !useResv && !share) errors.push(`${time}時の「着地の割合」が設定シートにありません。`);
 
+
   let forecast = null, method = '';
   if (net != null && useResv && resv != null && cfg.dinnerUnit) {
     forecast = net + resv * cfg.dinnerUnit + (cfg.walkin || 0);
@@ -274,6 +293,7 @@ function computeTeiji(cfg, input, ctx) {
   }
   if (forecast != null) forecast = Math.round(forecast / 100) * 100;
 
+
   const budget = n(ctx.budget), lb = n(ctx.laborBudget), wage = n(cfg.wage);
   const labor = n(input.labor);
   const laborRate = labor != null && net ? labor / net : NaN;
@@ -283,23 +303,34 @@ function computeTeiji(cfg, input, ctx) {
   const lastTime = Math.max.apply(null, Object.keys(table).map(Number).concat([0]));
   const early = time != null && time < (cfg.decideFrom || 15);
 
-  let action = '', cutHours = 0;
+
+  let action = '', cutHours = 0, needSales = 0, needCust = null, atMin = false;
+  const custNow = n(input.cust);
+  if (forecast != null && budget && forecast < budget) {
+    needSales = budget - forecast;
+    if (custNow && net) needCust = Math.ceil(needSales / (net / custNow));
+  }
   if (forecast == null) action = '';
   else if (!budget) action = '予算が「予算」シートにないため、判断できません。';
-  else if (forecast >= budget) action = '🟢 このままでOK（いつもどおりで大丈夫）';
+  else if (forecast >= budget) action = '\u{1F7E2} このままでOK（いつもどおりで大丈夫）';
   else {
-    const cut = lb ? lb * (1 - forecast / budget) : 0;
-    cutHours = wage ? Math.round((cut / wage) * 2) / 2 : 0;
+    const allowed = lb ? Math.max(lb * (forecast / budget), cfg.minLabor || 0) : 0;
+    const cut = lb ? Math.max(0, lb - allowed) : 0;
+    atMin = !!(lb && cfg.minLabor && allowed <= cfg.minLabor && cut === 0);
+    cutHours = wage ? Math.ceil((cut / wage) * 2) / 2 : 0;
     const hrs = cutHours > 0 ? `人件費の調整を検討（約${cutHours}時間分）` : '';
-    if (early) action = `🟡 あと少し。声かけを少し増やす（呼び込み・おすすめ・追加注文）。人件費の調整は${cfg.decideFrom || 15}時の報告で検討`;
-    else if (!hrs) action = `🟡 あと少し。声かけを少し増やす（あと${yen(-gap)}円）`;
-    else if (forecast / budget >= (cfg.pushLine || 90) / 100 && time < lastTime) action = `🟡 あと少し。声かけを少し増やす（あと${yen(-gap)}円）。次の報告でも届かなければ、${hrs}`;
-    else action = `🔴 ${hrs}。早上がりや締め作業の前倒しを相談`;
+    if (early) action = `\u{1F7E1} あと少し。声かけを少し増やす（呼び込み・おすすめ・追加注文）。人件費の調整は${cfg.decideFrom || 15}時の報告で検討`;
+    else if (!hrs && atMin) action = `\u{1F7E1} 最低人数のため、時間はこれ以上減らせません。声かけで売上を取りに行く（あと${yen(-gap)}円）`;
+    else if (!hrs) action = `\u{1F7E1} あと少し。声かけを少し増やす（あと${yen(-gap)}円）`;
+    else if (forecast / budget >= (cfg.pushLine || 90) / 100 && time < lastTime) action = `\u{1F7E1} あと少し。声かけを少し増やす（あと${yen(-gap)}円）。次の報告でも届かなければ、${hrs}`;
+    else action = `\u{1F534} ${hrs}。早上がりや締め作業の前倒しを相談`;
   }
+
 
   const cust = n(input.cust), rep = n(input.rep) || 0, newc = n(input.newc) || 0;
   const unknown = cust == null ? null : cust - rep - newc;
   if (unknown != null && unknown < 0) errors.push('リピーター＋新規が、客数より多くなっています。');
+
 
   // LINEの文章（今の定時報告の形＋着地見込み）
   const d = String(input.date || '');
@@ -326,9 +357,15 @@ function computeTeiji(cfg, input, ctx) {
   L.push(`予算との差：${gap != null ? signed(gap) + '円' : '—'}`);
   if (isFinite(fLaborRate)) L.push(`人件費率の見込み：${pct(fLaborRate)}（予算 ${pct(targetRate)}）`);
   L.push(`次の一手：${action || '—'}`);
+  if (!early && needSales > 0 && (cutHours > 0 || atMin)) {
+    if (cutHours > 0) L.push(`・時間で合わせるなら：あと約${cutHours}時間減らす`);
+    L.push(`・売上で合わせるなら：あと${yen(Math.round(needSales / 100) * 100)}円${needCust ? `（今の客単価で約${needCust}人）` : ''}`);
+  }
 
-  return { errors, net, share, forecast, method, gap, budget, laborBudget: lb, laborRate, fLaborRate, targetRate, action, cutHours, unknown, early, useResv, lineText: L.join('\n') };
+
+  return { errors, net, share, forecast, method, gap, needSales, needCust, atMin, budget, laborBudget: lb, laborRate, fLaborRate, targetRate, action, cutHours, unknown, early, useResv, lineText: L.join('\n') };
 }
+
 
 function recomputeCashChain(records, initialOpening) {
   const isNum = (v) => typeof v === 'number' && isFinite(v);
@@ -351,6 +388,7 @@ function recomputeCashChain(records, initialOpening) {
   });
   return records;
 }
+
 
 /**
  * シートで直した記録を、入力画面の内容（入力内容のJSON）に反映する。
@@ -387,12 +425,14 @@ function mergeRecordIntoInput(input, rec, places) {
   return { input: out, edited };
 }
 
+
 /** 月間累計（税抜）：同じ月で、その日より前の純売上の合計 */
 function monthCumBefore(records, dateKey) {
   const ym = dateKey.slice(0, 7);
   return records.filter((r) => r.date && r.date.slice(0, 7) === ym && r.date < dateKey)
     .reduce((a, r) => a + (typeof r.net === 'number' ? r.net : 0), 0);
 }
+
 
 /** その月で、指定日より前に記録がない日（店休日も含まれる） */
 function missingDays(records, dateKey) {
@@ -406,6 +446,7 @@ function missingDays(records, dateKey) {
   }
   return out;
 }
+
 
 /** 旧「現金管理表」の1店舗分のシートを、記録の形に変換する（10月分の取り込み用） */
 function convertOldCashSheet(values, formulas, store, dateKey) {
@@ -436,6 +477,7 @@ function convertOldCashSheet(values, formulas, store, dateKey) {
   return { records: out, initialOpening };
 }
 
+
 /**
  * 社長共有用：1店舗・1か月分の表（旧「現金管理表」と同じ並び）を作る。
  * 記録がない日も1日1行で出す。合計は 総売上・現金売上・現金以外・現金支出・銀行入金・その他現金入金・現金差異。
@@ -445,6 +487,7 @@ const MONTHLY_HEADERS = ['日付', '担当者', '総売上', '現金売上', '�
 const MONTHLY_KEYS = ['date', 'staff', 'grossInput', 'cashSales', 'nonCash', 'salesCheck', 'opening', 'cashOut', 'deposit',
   'otherIn', 'theory', 'counted', 'diff', 'reason', 'memo', 'place1', 'place2'];
 const MONTHLY_SUM_KEYS = ['grossInput', 'cashSales', 'nonCash', 'cashOut', 'deposit', 'otherIn', 'diff'];
+
 
 function buildMonthlyRows(records, ym) {
   const [y, m] = ym.split('-').map(Number);
@@ -465,9 +508,11 @@ function buildMonthlyRows(records, ym) {
   return { rows, total };
 }
 
+
 // ═══════════════════════════════════════════
 // ここから下は Googleスプレッドシート・入力画面を操作する部分
 // ═══════════════════════════════════════════
+
 
 function tz() { return Session.getScriptTimeZone() || 'Asia/Tokyo'; }
 function dateKey(d) { return Utilities.formatDate(d, tz(), 'yyyy-MM-dd'); }
@@ -481,6 +526,7 @@ function parseShares(s) {
   return o;
 }
 
+
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('閉店報告')
     .addItem('初期設定（シートを作る）', 'setup')
@@ -491,6 +537,7 @@ function onOpen() {
     .addItem('社長共有用の現金管理表を作る・更新する', 'updateShareMenu')
     .addToUi();
 }
+
 
 /** 初期設定：必要なシートを作る（既にあるシートの内容は消さない） */
 function setup() {
@@ -519,6 +566,7 @@ function setup() {
   });
   try { SpreadsheetApp.getUi().alert('初期設定が終わりました。「設定」シートで、店舗ごとの暗証番号を入れてください。'); } catch (e) { /* 画面がないときは無視 */ }
 }
+
 
 /** 「設定」シートを読む。includePin=false のときは暗証番号を含めない */
 function readConfigs(includePin) {
@@ -558,7 +606,7 @@ function readConfigs(includePin) {
       teijiBasis: String(raw.teijiBasis || '税抜').trim(), teijiSalesLabel: String(raw.teijiSalesLabel || '').trim(),
       teijiCounts: splitList(raw.teijiCounts).map((x) => { const [name, unit] = x.split(/[:：]/); return { name: String(name || '').trim(), unit: String(unit || '件').trim() }; }).filter((x) => x.name),
       shareWeekday: parseShares(raw.shareWeekday), shareHoliday: parseShares(raw.shareHoliday),
-      wage: toNum(raw.wage), decideFrom: toNum(raw.decideFrom) || 15, pushLine: toNum(raw.pushLine) || 90,
+      wage: toNum(raw.wage), minLabor: toNum(raw.minLabor), decideFrom: toNum(raw.decideFrom) || 15, pushLine: toNum(raw.pushLine) || 90,
       resvHours: splitList(raw.resvHours).map(Number).filter((n) => n > 0),
       dinnerUnit: toNum(raw.dinnerUnit), walkin: toNum(raw.walkin) || 0,
     };
@@ -567,11 +615,13 @@ function readConfigs(includePin) {
   return out;
 }
 
+
 function recSheet(store) {
   const sh = ss().getSheetByName(REC_PREFIX + store);
   if (!sh) throw new Error(`「${REC_PREFIX + store}」シートがありません。初期設定をしてください。`);
   return sh;
 }
+
 
 function readRecords(store) {
   const sh = recSheet(store);
@@ -587,6 +637,7 @@ function readRecords(store) {
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return out;
 }
+
 
 function writeRecords(store, records) {
   const sh = recSheet(store);
@@ -606,10 +657,12 @@ function writeRecords(store, records) {
   });
 }
 
+
 function initialOpening(store) {
   const v = PropertiesService.getScriptProperties().getProperty('INITIAL_OPENING_' + store);
   return v === null ? null : Number(v);
 }
+
 
 function budgetFor(store, key) {
   const b = ss().getSheetByName(SHEET_BUDGET);
@@ -625,6 +678,7 @@ function budgetFor(store, key) {
   return res;
 }
 
+
 function checkPin(cfgs, store, pin) {
   const c = cfgs[store];
   if (!c) throw new Error('店舗が見つかりません。');
@@ -633,9 +687,13 @@ function checkPin(cfgs, store, pin) {
   return c;
 }
 
+
 // ── 入力画面 ──────────────────────────────
 
-function doGet() {
+
+function doGet(e) {
+  const q = (e && e.parameter) || {};
+  if (q.page === 'kaiten') return kaitenPage_(q.shop || '', q.t || '', q.date || '');
   const t = HtmlService.createTemplateFromFile('index');
   t.computeSrc = computeReport.toString();
   t.placeSrc = placeAmounts.toString();
@@ -644,10 +702,12 @@ function doGet() {
   return t.evaluate().setTitle('閉店報告').addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
 }
 
+
 /** 画面の最初の表示：店舗の一覧（暗証番号は渡さない） */
 function apiInit() {
   return { stores: STORES, today: dateKey(new Date()) };
 }
+
 
 /** 店舗・日付を選んだとき：その店舗の設定・予算・開店現金・月間累計・未入力の日・既存の記録 */
 function apiContext(store, pin, key) {
@@ -676,6 +736,7 @@ function apiContext(store, pin, key) {
   };
 }
 
+
 /** 送信：計算をサーバー側でやり直してから保存する */
 function apiSubmit(store, pin, input, overwrite) {
   const lock = LockService.getScriptLock();
@@ -692,6 +753,7 @@ function apiSubmit(store, pin, input, overwrite) {
     const res = computeReport(cfg, input, ctx);
     if (res.errors.length) return { ok: false, errors: res.errors };
     if (cfg.cashDetail) { input.cashPlaces = input.cashPlaces || {}; input.cashPlaces[cfg.places[0]] = res.placeAmt[cfg.places[0]]; }
+
 
     const rec = existing || { date: key };
     Object.assign(rec, {
@@ -726,7 +788,9 @@ function apiSubmit(store, pin, input, overwrite) {
   }
 }
 
+
 // ── 定時報告 ──────────────────────────────
+
 
 const TEIJI_PREFIX = '定時_';
 const TEIJI_COLS = [
@@ -735,6 +799,7 @@ const TEIJI_COLS = [
   ['newc', '新規'], ['unknown', '不明'], ['counts', '数えた項目'], ['resv', '夜の予約'], ['forecast', '着地見込み'],
   ['budget', '予算'], ['gap', '予算との差'], ['action', '次の一手'], ['method', '見込みの出し方'], ['inputJson', '入力内容'], ['submittedAt', '送信日時'],
 ];
+
 
 function teijiSheet(store) {
   const book = ss();
@@ -746,6 +811,7 @@ function teijiSheet(store) {
   }
   return s;
 }
+
 
 /** 定時報告の画面を開いたとき：設定・その日の予算・その日にもう送った時間 */
 function apiTeijiContext(store, pin, key) {
@@ -763,6 +829,7 @@ function apiTeijiContext(store, pin, key) {
   }
   return { cfg: c, budget: b.budget, laborBudget: b.laborBudget, sent };
 }
+
 
 /** 定時報告の送信：計算をサーバー側でやり直してから、同じ日・同じ時間の行は上書き、なければ追加 */
 function apiTeijiSubmit(store, pin, input) {
@@ -801,13 +868,16 @@ function apiTeijiSubmit(store, pin, input) {
   }
 }
 
+
 // ── 予算の取り込み・旧現金管理表の取り込み ────────────
+
 
 function fileIdFromUrl(url) {
   const m = /\/d\/([a-zA-Z0-9_-]{20,})/.exec(url) || /[?&]id=([a-zA-Z0-9_-]{20,})/.exec(url);
   if (!m) throw new Error(`リンクからファイルを特定できません：${url}`);
   return m[1];
 }
+
 
 /** リンク先を読む。Excel（.xlsx）は一時的にGoogleスプレッドシートのコピーを作って読み、すぐにゴミ箱へ移す */
 function withSpreadsheet(url, fn) {
@@ -818,7 +888,9 @@ function withSpreadsheet(url, fn) {
   try { return fn(SpreadsheetApp.openById(copy.id)); } finally { DriveApp.getFileById(copy.id).setTrashed(true); }
 }
 
+
 function colIndex(letter) { let n = 0; for (const ch of letter) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
+
 
 /** 営業分析表から日別の売上予算・人件費予算を取り込み、「予算」シートを上書きする（その店舗・その月の分） */
 function importBudgets() {
@@ -848,6 +920,7 @@ function importBudgets() {
   return done;
 }
 
+
 function importBudgetsMenu() {
   const ui = SpreadsheetApp.getUi();
   try {
@@ -855,6 +928,7 @@ function importBudgetsMenu() {
     ui.alert(done.length ? `取り込みました：${done.join('、')}` : '取り込める店舗がありません。「設定」シートに営業分析表のリンクを入れてください。');
   } catch (e) { ui.alert(`取り込めませんでした。\n${e.message}`); }
 }
+
 
 /** 旧「現金管理表」（3店舗のシート）を取り込む。既にある記録の日付は上書きしない */
 function importOldCash(url) {
@@ -883,12 +957,14 @@ function importOldCash(url) {
   return msgs;
 }
 
+
 function importOldCashMenu() {
   const ui = SpreadsheetApp.getUi();
   const res = ui.prompt('10月の現金管理表のリンクを貼ってください', ui.ButtonSet.OK_CANCEL);
   if (res.getSelectedButton() !== ui.Button.OK) return;
   try { ui.alert(`取り込みました。\n${importOldCash(res.getResponseText().trim()).join('\n')}`); } catch (e) { ui.alert(`取り込めませんでした。\n${e.message}`); }
 }
+
 
 function recomputeAllMenu() {
   STORES.forEach((st) => { const recs = readRecords(st); recomputeCashChain(recs, initialOpening(st)); writeRecords(st, recs); });
@@ -897,10 +973,13 @@ function recomputeAllMenu() {
   SpreadsheetApp.getUi().alert('3店舗の現金の計算をやり直しました。');
 }
 
+
 // ── 社長共有用の現金管理表（別ファイル。見るだけで共有する） ────────────
+
 
 const SHARE_PROP = 'SHARE_SPREADSHEET_ID';
 const SHARE_NAME = '現金管理表（社長共有用）';
+
 
 /** 社長共有用のファイルを開く。create=true でまだなければ作る（このファイルと同じフォルダに置く） */
 function shareBook(create) {
@@ -919,7 +998,9 @@ function shareBook(create) {
   return book;
 }
 
+
 function shareSheetName(store, ym) { return `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7))}月_${store}`; }
+
 
 /** fromYm の月から、記録がある最後の月まで書き直す（さかのぼって入れると翌月の開店現金も変わるため） */
 function writeShareMonths(book, store, cfg, recs, fromYm) {
@@ -927,6 +1008,7 @@ function writeShareMonths(book, store, cfg, recs, fromYm) {
   recs.forEach((r) => { const ym = String(r.date).slice(0, 7); if (ym >= fromYm) months[ym] = true; });
   Object.keys(months).sort().forEach((ym) => writeShareSheet(book, store, cfg, recs, ym));
 }
+
 
 /** 1店舗・1か月分のシートを、旧「現金管理表」と同じ見た目で書く */
 function writeShareSheet(book, store, cfg, recs, ym) {
@@ -944,17 +1026,20 @@ function writeShareSheet(book, store, cfg, recs, ym) {
   sh.setFrozenColumns(0);
   sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
 
+
   const { rows, total } = buildMonthlyRows(recs, ym);
   const W = MONTHLY_HEADERS.length;
   const N = rows.length;
   const displayName = cfg && cfg.displayName ? cfg.displayName : store;
   const places = (cfg && cfg.places) || [];
 
+
   sh.getRange('A1').setValue(`現金管理表｜${displayName}`).setFontSize(14).setFontWeight('bold');
   sh.getRange('C1:D1').setValues([['対象年月：', `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7))}月`]]).setFontWeight('bold');
   sh.getRange('F1:G1').setValues([['最終更新：', Utilities.formatDate(new Date(), tz(), 'yyyy/MM/dd HH:mm')]]);
   sh.getRange('A2').setValue('閉店報告の送信で自動更新されます（このファイルでは入力しません）／オレンジ=前日の実際現金合計が未入力／赤=現金差異あり')
     .setFontColor('#555555');
+
 
   // 見出し（4行目：グループ、5行目：項目）
   const groups = [['A4:B4', '基本情報'], ['C4:F4', '売上（POS日報より）'], ['G4:M4', '現金管理（レジ＋金庫の合計）'], ['N4:O4', '連絡・記録'], ['P4:Q4', '実際現金の内訳']];
@@ -966,11 +1051,13 @@ function writeShareSheet(book, store, cfg, recs, ym) {
   sh.getRange(5, 1, 1, W).setValues([headers]).setBackground('#1f4e4f').setFontColor('#ffffff').setFontWeight('bold')
     .setHorizontalAlignment('center').setWrap(true);
 
+
   // 日別の行
   const data = rows.map((r) => [new Date(r[0] + 'T00:00:00')].concat(r.slice(1)));
   sh.getRange(6, 1, N, W).setValues(data);
   sh.getRange(6, 1, N, 1).setNumberFormat('m/d（ddd）');
   ['C', 'D', 'E', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'P', 'Q'].forEach((c) => sh.getRange(`${c}6:${c}${6 + N}`).setNumberFormat('#,##0'));
+
 
   // 色：差異ありは赤、前日未入力はオレンジ
   const bg = rows.map((r) => r.map((v, j) => {
@@ -982,10 +1069,12 @@ function writeShareSheet(book, store, cfg, recs, ym) {
   const fc = rows.map((r) => r.map((v, j) => (j === 12 && typeof v === 'number' && v !== 0 ? '#c00000' : null)));
   sh.getRange(6, 1, N, W).setFontColors(fc);
 
+
   // 月間合計
   const tr = sh.getRange(6 + N, 1, 1, W);
   tr.setValues([total]).setBackground('#dfe8e8').setFontWeight('bold');
   if (typeof total[12] === 'number' && total[12] !== 0) sh.getRange(6 + N, 13).setFontColor('#c00000');
+
 
   sh.getRange(4, 1, N + 3, W).setBorder(true, true, true, true, true, true, '#b7c4c4', SpreadsheetApp.BorderStyle.SOLID);
   sh.setFrozenRows(5);
@@ -995,6 +1084,7 @@ function writeShareSheet(book, store, cfg, recs, ym) {
   sh.setColumnWidth(14, 200); sh.setColumnWidth(15, 220);
   sh.setColumnWidths(16, 2, 110);
 }
+
 
 /** 3店舗・記録がある全部の月を書き直す */
 function updateShareAll(book) {
@@ -1009,6 +1099,7 @@ function updateShareAll(book) {
   });
 }
 
+
 function updateShareMenu() {
   const ui = SpreadsheetApp.getUi();
   try {
@@ -1018,7 +1109,297 @@ function updateShareMenu() {
   } catch (e) { ui.alert(`作れませんでした。\n${e.message}`); }
 }
 
+
+// ═══════════════════════════════════════════
+// 開店報告（開店時チェックの画面・LINEのBot）
+//   スタッフの画面：このウェブアプリのURL に ?page=kaiten&shop=shirokichi を付けたもの
+//   チェック項目：このファイルの「開店チェック_店舗名」シート（石川さんだけ編集）
+//   LINEのキー：プロジェクトの設定 → スクリプト プロパティ に LINE_TOKEN（コードには書かない）
+// ═══════════════════════════════════════════
+
+
+const KAITEN = {
+  shirokichi: {
+    store: '四郎吉', name: 'とんかつ四郎吉',
+    orderId: '11vqdRSozQ1LA7WywkWh1gJ-oLMElGAVeLKGFpK75HBo', // 発注表（「臨時休み」「発注の状況」を読む）
+    sessions: [
+      { id: '11', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n① 開店時チェック｜11:00', deadline: '11:00' },
+      { id: '17', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n④ 開店時チェック｜17:00', deadline: '17:00' },
+    ],
+  },
+};
+const KT_ITEMS = '開店チェック_';
+const KT_LOG = '開店報告の記録';
+
+
+function ktNow() { return Utilities.formatDate(new Date(), tz(), 'HH:mm'); }
+function ktToday() { return dateKey(new Date()); }
+function ktShift(iso, n) { const p = iso.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10); }
+function ktIso(v) {
+  if (v instanceof Date) return dateKey(v);
+  const m = /^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/.exec(String(v || '').trim());
+  return m ? `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}` : '';
+}
+function ktAddMin(hm, n) { const p = hm.split(':').map(Number), t = p[0] * 60 + p[1] + n; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; }
+function ktSess(code, sid) { return KAITEN[code].sessions.find((x) => x.id === sid); }
+function ktYen(n) { return Math.round(Number(n)).toLocaleString('ja-JP') + '円'; }
+
+
+/** 見出し（A列が head の行）から下を読む */
+function ktTable(sh, head) {
+  if (!sh) return null;
+  const v = sh.getDataRange().getValues();
+  const h = v.findIndex((r, i) => i < 10 && String(r[0]).replace(/\s/g, '') === head);
+  if (h < 0) return null;
+  const heads = v[h].map((x) => String(x).replace(/\s/g, ''));
+  return { col: (name) => heads.findIndex((x) => x.indexOf(name) === 0), rows: v.slice(h + 1) };
+}
+
+
+/** チェック項目。「使う」が「いいえ」の項目は出さない。「時間」が「11時だけ」などの項目は、その回だけ出す */
+function kaitenItems(code, sid) {
+  const t = ktTable(ss().getSheetByName(KT_ITEMS + KAITEN[code].store), '項目');
+  if (!t) return [];
+  const c = { n: t.col('項目'), p: t.col('写真の枚数'), h: t.col('撮るもの'), use: t.col('使う'), tm: t.col('時間') };
+  const g = (r, i) => (i < 0 ? '' : r[i]);
+  return t.rows.map((r) => ({ n: String(g(r, c.n) || '').trim(), p: Number(g(r, c.p)) || 0, h: String(g(r, c.h) || ''), use: String(g(r, c.use) || ''), tm: String(g(r, c.tm) || '').replace(/\s/g, '') }))
+    .filter((x) => x.n && !/いいえ|×|✕|使わない/.test(x.use) && (!x.tm || x.tm.indexOf(sid) >= 0))
+    .map((x) => ({ n: x.n, p: x.p, h: x.h }));
+}
+
+
+function kaitenPage_(code, sid, dateOverride) {
+  const K = KAITEN[code];
+  if (!K) return HtmlService.createHtmlOutput('<p style="font-size:18px;padding:20px">URLが違います。石川さんに正しいURLを確認してください。</p>');
+  const sessions = K.sessions.map((x) => ({ id: x.id, head: x.head, deadline: x.deadline, items: kaitenItems(code, x.id) }));
+  const def = sid || (ktNow() >= '14:00' && K.sessions.length > 1 ? K.sessions[1].id : K.sessions[0].id);
+  const t = HtmlService.createTemplateFromFile('kaiten');
+  t.payload = JSON.stringify({ shop: K.name, today: dateOverride || ktToday(), sessions, sid: def }).replace(/</g, '\\u003c');
+  return t.evaluate().setTitle(K.name + ' 開店時チェック').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+
+// ── LINE ──────────────────────────────
+
+
+function lineToken() { return PropertiesService.getScriptProperties().getProperty('LINE_TOKEN') || ''; }
+function lineApi(path, body) {
+  const tk = lineToken(); if (!tk) { console.error('LINE_TOKEN が設定されていません（プロジェクトの設定 → スクリプト プロパティ）'); return; }
+  const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/' + path, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + tk }, payload: JSON.stringify(body),
+  });
+  // LINEに断られたときは、理由を「実行数」の画面に残す（トークン切れなどに気づけるように）
+  if (res.getResponseCode() !== 200) console.error(`LINEの${path}が失敗：${res.getResponseCode()} ${res.getContentText()}`);
+}
+function lineReply(token, text) { lineApi('reply', { replyToken: token, messages: [{ type: 'text', text: text.slice(0, 4900) }] }); }
+function linePush(to, text) { lineApi('push', { to, messages: [{ type: 'text', text: text.slice(0, 4900) }] }); }
+
+
+function doPost(e) {
+  let body = {};
+  try { body = JSON.parse(e.postData.contents); } catch (x) { return ContentService.createTextOutput('ng'); }
+  (body.events || []).forEach((ev) => { try { handleLine(ev); } catch (x) { console.error(x); } });
+  return ContentService.createTextOutput('ok');
+}
+
+
+function handleLine(ev) {
+  const P = PropertiesService.getScriptProperties();
+  const src = ev.source || {}, gid = src.groupId || src.roomId || '';
+  if (ev.type === 'join' && ev.replyToken) { lineReply(ev.replyToken, '開店報告の確認をします。開店時チェックの報告が届いたら、抜けの確認と本日の目標を返信します。'); return; }
+  if (ev.type !== 'message') return;
+  const m = ev.message || {};
+  // 1対1のトークで「石川登録」→ 締切後の確認の通知先にする（最初の1人だけ）
+  if (!gid && m.type === 'text' && m.text.trim() === '石川登録') {
+    if (P.getProperty('ADMIN_ID')) { lineReply(ev.replyToken, 'すでに登録されています。'); return; }
+    P.setProperty('ADMIN_ID', src.userId);
+    lineReply(ev.replyToken, '登録しました。開店時チェックの締切の時点で問題があるときだけ、ここにお知らせします。');
+    return;
+  }
+  if (!gid) return;
+  const today = ktToday();
+  if (m.type === 'image') {
+    const code = P.getProperty('grp|' + gid); if (!code || !KAITEN[code]) return;
+    const lock = LockService.getScriptLock(); lock.waitLock(15000);
+    try {
+      // 開店報告のあと、締切＋1時間までの写真だけ数える（遅い方の回から）
+      const now = ktNow(), list = KAITEN[code].sessions.slice().reverse();
+      for (const S of list) {
+        const r = ktGet(code, today, S.id);
+        if (r && r.t <= now && now <= ktAddMin(S.deadline, 60)) { r.ph = (r.ph || 0) + 1; ktSet(code, today, S.id, r); return; }
+      }
+    } finally { lock.releaseLock(); }
+    return;
+  }
+  if (m.type !== 'text' || m.text.indexOf('開店時チェック') < 0) return;
+  const code = Object.keys(KAITEN).find((k) => m.text.indexOf(KAITEN[k].name) >= 0);
+  if (!code) return;
+  const K = KAITEN[code];
+  const S = K.sessions.find((x) => m.text.indexOf('｜' + x.deadline) >= 0 || m.text.indexOf('|' + x.deadline) >= 0) || K.sessions[0];
+  P.setProperty('grp|' + gid, code);
+  const rep = parseKaiten(code, S.id, m.text);
+  const prev = ktGet(code, today, S.id);
+  rep.ph = prev ? prev.ph || 0 : 0; rep.t = ktNow(); rep.n = prev ? (prev.n || 1) + 1 : 1;
+  ktSet(code, today, S.id, rep);
+  ktLog(code, today, S, rep);
+  lineReply(ev.replyToken, kaitenReplyText(code, today, S, rep));
+}
+
+
+/** 報告文を読む：「⭕ 項目📷3」「✕ 項目📷1」「→ 理由」（前の形「項目：⭕（写真3）」も読める） */
+function parseKaiten(code, sid, text) {
+  const items = kaitenItems(code, sid), got = {};
+  let last = null;
+  text.split(/\r?\n/).forEach((ln) => {
+    const s = ln.trim();
+    if (/^→/.test(s) && last) { got[last].r = s.replace(/^→\s*/, ''); return; }
+    const nw = /^(⭕|○|◯|✕|×|✖|❌)\s*(.+?)\s*(?:📷\s*\d+)?$/.exec(s);
+    if (nw) { last = nw[2].trim(); got[last] = { ok: /⭕|○|◯/.test(nw[1]), r: '' }; return; }
+    const mm = /^(.+?)[：:]\s*(⭕|○|◯|OK|ok|✕|×|✖|❌|NG|ng)/.exec(s);
+    if (mm) { last = mm[1].trim(); got[last] = { ok: /⭕|○|◯|OK|ok/.test(mm[2]), r: '' }; }
+  });
+  const ng = [], miss = [];
+  items.forEach((it) => { const g = got[it.n]; if (!g) miss.push(it.n); else if (!g.ok) ng.push({ n: it.n, r: g.r }); });
+  return { ng, miss, need: items.reduce((a, b) => a + b.p, 0) };
+}
+
+
+function kaitenReplyText(code, iso, S, rep) {
+  const K = KAITEN[code];
+  // 回の名前：「11:00」→「11時」（分があるときは「11:30」のまま）
+  const lab = /:00$/.test(S.deadline) ? Number(S.deadline.split(':')[0]) + '時' : S.deadline;
+  const issues = rep.miss.length + rep.ng.length;
+  const L = [issues ? `⚠️ ${lab}の開店報告　確認${issues}件` : `✅ ${lab}の開店報告OK`];
+  if (rep.miss.length) L.push('', `【${S.deadline}までに送り直し】`, ...rep.miss.map((n) => `・${n}：報告なし`));
+  if (rep.ng.length) L.push('', '【✕の項目】', ...rep.ng.map((x) => (x.r ? `・${x.n}\n　→ ${x.r}` : `・${x.n}：理由を書いて\n　送り直してください`)));
+  const g = ktGoal(code, iso);
+  if (g && (g.sales || g.labor)) {
+    L.push('', '【今日の目標】');
+    if (g.sales) L.push('売上　' + ktYen(g.sales));
+    if (g.labor) L.push('人件費 ' + ktYen(g.labor) + (g.hours ? `\n（${g.hours}時間まで）` : ''));
+  }
+  if (S.id === K.sessions[0].id) { // 昨日のことは朝の回だけ
+    const y = ktShift(iso, -1);
+    if (!ktClosed(code, y)) L.push('', '【昨日】', ...[ktReports(code, y), ktOrder(code, y)].filter(Boolean));
+  }
+  if (rep.need) L.push('', `📷 写真${rep.need}枚を番号順に`);
+  return L.join('\n');
+}
+
+
+/** 本日の目標：「予算」シートの売上予算・人件費予算。時間＝人件費予算÷設定の平均時給（小数1桁で切り捨て） */
+function ktGoal(code, iso) {
+  const st = KAITEN[code].store, b = budgetFor(st, iso);
+  if (!b.budget && !b.laborBudget) return null;
+  const wage = (readConfigs(false)[st] || {}).wage;
+  return { sales: Number(b.budget) || 0, labor: Number(b.laborBudget) || 0, hours: wage && b.laborBudget ? Math.floor((b.laborBudget / wage) * 10) / 10 : 0 };
+}
+
+
+/** 発注表の「臨時休み」で、業者名が「店」の日は休み */
+function ktClosed(code, iso) {
+  try {
+    const t = ktTable(SpreadsheetApp.openById(KAITEN[code].orderId).getSheetByName('臨時休み'), '業者名');
+    return !!t && t.rows.some((r) => String(r[0]).trim() === '店' && ktIso(r[1]) === iso);
+  } catch (e) { return false; }
+}
+
+
+/** 昨日の定時報告（「定時_店舗名」シート）と閉店報告（「記録_店舗名」シート）が届いているか */
+function ktReports(code, iso) {
+  const st = KAITEN[code].store, cfg = readConfigs(false)[st] || {};
+  const want = Object.keys(Object.assign({}, cfg.shareWeekday || {}, cfg.shareHoliday || {})).map(Number).sort((a, b) => a - b);
+  const sh = ss().getSheetByName(TEIJI_PREFIX + st);
+  const sent = {};
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach((r) => { if (ktIso(r[0]) === iso) sent[Number(r[1])] = true; });
+  const miss = want.filter((h) => !sent[h]);
+  const teiji = want.length ? `定時報告 ${want.length - miss.length}／${want.length}回${miss.length ? `\n　⚠️ ${miss.map((h) => h + '時').join('・')}が未送信` : ' ✅'}` : '';
+  const rec = ss().getSheetByName(REC_PREFIX + st);
+  let closed = false;
+  if (rec && rec.getLastRow() > 1) closed = rec.getRange(2, 1, rec.getLastRow() - 1, 1).getValues().some((r) => ktIso(r[0]) === iso);
+  return [teiji, `閉店報告 ${closed ? '✅' : '⚠️ 未送信'}`].filter(Boolean).join('\n');
+}
+
+
+/** 昨日の発注（発注アプリが発注表の「発注の状況」シートに書く記録） */
+function ktOrder(code, iso) {
+  let t = null;
+  try { t = ktTable(SpreadsheetApp.openById(KAITEN[code].orderId).getSheetByName('発注の状況'), '日付'); } catch (e) { return ''; }
+  const row = t ? t.rows.find((r) => ktIso(r[0]) === iso) : null;
+  if (!row) return '発注 ⚠️ 記録なし\n　（発注アプリが開かれていません）';
+  const w = [];
+  if (String(row[3] || '').trim()) w.push('在庫未入力 ' + row[3]);
+  if (String(row[4] || '').trim()) w.push('未注文 ' + row[4]);
+  return w.length ? '発注 ⚠️\n' + w.map((x) => '　' + x).join('\n') : `発注 ✅\n　在庫入力 ${row[1]}品／注文 ${row[2]}業者`;
+}
+
+
+// ── 記録 ──────────────────────────────
+
+
+function ktGet(code, iso, sid) { const v = PropertiesService.getScriptProperties().getProperty(`kt|${code}|${iso}|${sid}`); return v ? JSON.parse(v) : null; }
+function ktSet(code, iso, sid, r) { PropertiesService.getScriptProperties().setProperty(`kt|${code}|${iso}|${sid}`, JSON.stringify(r)); }
+function ktLogSheet() {
+  let sh = ss().getSheetByName(KT_LOG);
+  if (!sh) {
+    sh = ss().insertSheet(KT_LOG);
+    sh.appendRow(['日付', '店舗', '回', '送った時刻', '何回目', '✕の項目', '報告にない項目', '写真（必要枚数）', '締切後の確認']);
+  }
+  return sh;
+}
+function ktLog(code, iso, S, r) {
+  const sh = ktLogSheet(), row = sh.getLastRow() + 1;
+  sh.getRange(row, 1, 1, 4).setNumberFormat('@');
+  sh.getRange(row, 1, 1, 9).setValues([[iso, KAITEN[code].store, S.deadline, r.t, r.n, r.ng.map((x) => x.n + (x.r ? `（${x.r}）` : '')).join('、'), r.miss.join('、'), r.need, '']]);
+}
+function ktMark(code, iso, dl, txt) {
+  const sh = ktLogSheet(), n = sh.getLastRow();
+  if (n < 2) return;
+  const a = sh.getRange(2, 1, n - 1, 3).getValues();
+  for (let i = a.length - 1; i >= 0; i--) {
+    if (ktIso(a[i][0]) === iso && String(a[i][1]) === KAITEN[code].store && String(a[i][2]) === dl) { sh.getRange(i + 2, 9).setValue(txt); return; }
+  }
+}
+
+
+/** 締切すぎに動く：問題がある店だけ、石川さんに1通 */
+function kaitenCheck11() { kaitenCheck('11'); }
+function kaitenCheck17() { kaitenCheck('17'); }
+function kaitenCheck(sid) {
+  const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
+  const iso = ktToday(), lines = [];
+  let label = '';
+  Object.keys(KAITEN).forEach((code) => {
+    const K = KAITEN[code], S = ktSess(code, sid);
+    if (!S || ktClosed(code, iso)) return;
+    label = S.deadline;
+    const r = ktGet(code, iso, sid), w = [];
+    if (!r) w.push(`未提出（締切${S.deadline}）`);
+    else {
+      if (r.t > S.deadline) w.push(`提出 ${r.t}（締切${S.deadline}）`);
+      r.miss.forEach((n) => w.push(n + '：報告なし'));
+      r.ng.forEach((x) => w.push(x.n + '：✕' + (x.r ? `（${x.r}）` : '')));
+      if ((r.ph || 0) < r.need) w.push(`写真 ${r.ph || 0}／${r.need}枚`);
+      ktMark(code, iso, S.deadline, w.length ? w.join('、') : 'OK');
+    }
+    if (w.length) lines.push('✕ ' + K.name + '\n・' + w.join('\n・'));
+  });
+  if (lines.length && admin) linePush(admin, `【開店報告 ${iso.slice(5).replace('-', '/')} ${label}の確認】\n` + lines.join('\n'));
+}
+
+
+/** 最初に1回だけ実行：締切のあとの確認（11時台・17時台の20分ごろ）を毎日動かす */
+function setupKaiten() {
+  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
+  ScriptApp.newTrigger('kaitenCheck17').timeBased().atHour(17).nearMinute(20).everyDays(1).inTimezone(tz()).create();
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/info', { headers: { Authorization: 'Bearer ' + lineToken() }, muteHttpExceptions: true });
+  console.log('開店報告Botの準備ができました');
+}
+
+
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { computeReport, computeTeiji, parseShares, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { handleLine, doPost, parseKaiten, kaitenReplyText, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }

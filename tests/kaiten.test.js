@@ -1,0 +1,66 @@
+// 開店報告Bot：報告文の読み取りと、Botの返信の形を確かめるテスト（データファイル不要）
+// 使い方: node tests/kaiten.test.js
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const sandbox = { module: { exports: {} }, console };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../closing-report/Code.gs'), 'utf8'), sandbox);
+const G = sandbox.module.exports;
+let pass = 0;
+const eq = (a, e, label) => { assert.strictEqual(JSON.stringify(a), JSON.stringify(e), label); pass++; };
+const has = (text, s, label) => { assert.ok(text.indexOf(s) >= 0, `${label}：「${s}」がありません\n${text}`); pass++; };
+const hasNot = (text, s, label) => { assert.ok(text.indexOf(s) < 0, `${label}：「${s}」が入っています\n${text}`); pass++; };
+
+// シートを読む部分は、テスト用の値に差し替える
+const ITEMS = [{ n: 'HACCP記録', p: 1, h: '' }, { n: 'お米・味噌汁・フライヤー温度', p: 3, h: '' }, { n: 'エアコン稼働', p: 1, h: '' }];
+sandbox.kaitenItems = () => ITEMS;
+sandbox.ktGoal = () => ({ sales: 200000, labor: 50000, hours: 33.3 });
+sandbox.ktClosed = () => false;
+sandbox.ktReports = () => '定時報告 4／4回 ✅\n閉店報告 ✅';
+sandbox.ktOrder = () => '発注 ✅\n　在庫入力 16品／注文 3業者';
+const S11 = { id: '11', deadline: '11:00' }, S17 = { id: '17', deadline: '17:00' };
+
+// ── 新しい報告文（画面が作る形）
+const newText = [
+  '定時報告・売上／人件費管理（とんかつ四郎吉）', '④ 開店時チェック｜17:00', '12/12（土）',
+  '⭕ HACCP記録📷1', '⭕ お米・味噌汁・フライヤー温度📷3', '✕ エアコン稼働📷1', '　→ 修理を依頼済み', '📷 写真 合計5枚',
+].join('\n');
+const r1 = G.parseKaiten('shirokichi', '17', newText);
+eq(r1.miss, [], '新しい形：抜けなし');
+eq(r1.ng.map((x) => [x.n, x.r]), [['エアコン稼働', '修理を依頼済み']], '新しい形：✕と理由');
+eq(r1.need, 5, '必要な写真の枚数');
+
+// ── 前の形（画面を貼り替える前のページから送られた報告）も読める
+const oldText = [
+  '定時報告・売上／人件費管理（とんかつ四郎吉）', '① 開店時チェック｜11:00', '12/12（土）',
+  'HACCP記録：⭕（写真1）', 'お米・味噌汁・フライヤー温度：⭕（写真3）', 'エアコン稼働：✕（写真1）', '→ 洗浄中', '確認写真合計5枚',
+].join('\n');
+const r2 = G.parseKaiten('shirokichi', '11', oldText);
+eq(r2.miss, [], '前の形：抜けなし');
+eq(r2.ng.map((x) => [x.n, x.r]), [['エアコン稼働', '洗浄中']], '前の形：✕と理由');
+
+// ── 抜けがある報告
+const r3 = G.parseKaiten('shirokichi', '17', ['④ 開店時チェック｜17:00', '⭕ お米・味噌汁・フライヤー温度📷3', '✕ エアコン稼働📷1'].join('\n'));
+eq(r3.miss, ['HACCP記録'], '抜けの項目');
+
+// ── 返信：問題なし（17時の回）
+const ok = G.kaitenReplyText('shirokichi', '2026-12-12', S17, { miss: [], ng: [], need: 13 });
+eq(ok, ['✅ 17時の開店報告OK', '', '【今日の目標】', '売上　200,000円', '人件費 50,000円', '（33.3時間まで）', '', '📷 写真13枚を番号順に'].join('\n'), '問題なしの返信');
+
+// ── 返信：抜け1件・✕1件（理由なし）、11時の回は【昨日】も出る
+const ng = G.kaitenReplyText('shirokichi', '2026-12-13', S11, { miss: ['HACCP記録'], ng: [{ n: 'エアコン稼働', r: '' }], need: 13 });
+has(ng, '⚠️ 11時の開店報告　確認2件', '1行目');
+has(ng, '【11:00までに送り直し】\n・HACCP記録：報告なし', '抜け');
+has(ng, '【✕の項目】\n・エアコン稼働：理由を書いて\n　送り直してください', '✕（理由なし）');
+has(ng, '【昨日】\n定時報告 4／4回 ✅\n閉店報告 ✅\n発注 ✅', '昨日');
+hasNot(ok, '【昨日】', '17時の回は昨日を出さない');
+
+// ── 返信：✕に理由があるとき
+const ng2 = G.kaitenReplyText('shirokichi', '2026-12-12', S17, { miss: [], ng: [{ n: 'エアコン稼働', r: '修理を依頼済み' }], need: 13 });
+has(ng2, '⚠️ 17時の開店報告　確認1件', '1行目（1件）');
+has(ng2, '・エアコン稼働\n　→ 修理を依頼済み', '✕（理由あり）');
+
+console.log(`開店報告Botのテスト：${pass}件 すべてOK`);

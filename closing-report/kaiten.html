@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_top">
+<title>開店時チェック</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#eef1f4;color:#1f2328}
+  .wrap{max-width:420px;margin:0 auto;background:#fff;min-height:100vh;padding-bottom:170px}
+  header{background:#06c755;color:#fff;padding:14px 16px}
+  header .t{font-size:18px;font-weight:700}
+  header .s{font-size:13px;opacity:.95;margin-top:2px}
+  .bar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;font-size:13px;background:#f6f8fa;border-bottom:1px solid #e3e6ea}
+  .bar b{font-size:15px}
+  .note{margin:10px 16px 4px;font-size:12px;color:#57606a}
+  ul{list-style:none;margin:0;padding:0}
+  li{border-bottom:1px solid #eef0f2}
+  .row{display:flex;align-items:center;padding:12px 16px;gap:12px}
+  .cb{width:28px;height:28px;border:2px solid #b8c0c8;border-radius:6px;flex:none;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff;cursor:pointer}
+  li.on .cb{background:#06c755;border-color:#06c755}
+  .name{flex:1;font-size:15px;cursor:pointer}
+  .no{color:#8b949e;font-size:13px;margin-right:4px}
+  .cam{font-size:12px;color:#cf222e;font-weight:700;white-space:nowrap}
+  .hint{display:none;padding:0 16px 10px 56px;font-size:12px;color:#57606a}
+  li.open .hint{display:block}
+  .pending{font-size:11px;color:#bf8700;margin-left:4px}
+  .reason{display:none;padding:0 16px 12px 56px}
+  li.ng .reason{display:block}
+  li.ng .cb{border-color:#cf222e}
+  .reason input{width:100%;padding:9px;border:1px solid #cf222e;border-radius:6px;font-size:14px}
+  .reason label{font-size:12px;color:#cf222e;display:block;margin-bottom:4px}
+  .foot{position:fixed;bottom:0;left:0;right:0}
+  .foot .in{max-width:420px;margin:0 auto;background:#fff;border-top:1px solid #e3e6ea;padding:10px 16px 14px}
+  .msg{font-size:12px;color:#cf222e;min-height:16px;margin-bottom:6px}
+  button{width:100%;padding:14px;font-size:16px;font-weight:700;border:0;border-radius:8px;background:#06c755;color:#fff;cursor:pointer}
+  button.sub{background:#fff;color:#57606a;border:1px solid #d0d7de;font-size:13px;padding:8px;margin-top:6px;font-weight:400}
+  .preview{display:none;margin:14px 16px;padding:12px;background:#f6f8fa;border:1px solid #e3e6ea;border-radius:8px;white-space:pre-wrap;font-size:13px;line-height:1.6}
+  .preview.show{display:block}
+  .ph{margin:0 16px;font-size:13px;color:#1f2328;display:none;background:#fff8c5;border:1px solid #eac54f;border-radius:8px;padding:10px}
+  .ph.show{display:block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="t" id="ttl">開店時チェック</div>
+    <div class="s"><span id="shop"></span>｜<span id="d"></span>｜締切 <span id="dl"></span></div>
+  </header>
+  <div class="bar"><span>チェック <b id="cnt">0</b> / <span id="tot"></span></span><span style="color:#cf222e">写真 計 <b id="pc"></b> 枚</span></div>
+  <div class="note">□をタップでチェック。項目名をタップすると撮るものが出ます。<a href="#" id="sw" style="display:block;margin-top:6px;color:#0969da"></a></div>
+  <ul id="list"></ul>
+  <div class="ph" id="ph"></div>
+  <div class="preview" id="pv"></div>
+</div>
+<div class="foot"><div class="in">
+  <div class="msg" id="msg"></div>
+  <button id="send">LINEで送る</button>
+  <button class="sub" id="copy">うまく開かないとき：文章をコピー</button>
+  <a id="lk" href="#" target="_top" style="display:none">line</a>
+</div></div>
+<script>
+const D = <?!= payload ?>;
+let S = D.sessions.find(x=>x.id===D.sid)||D.sessions[0];
+let ITEMS = S.items, HEAD = S.head;
+let st = ITEMS.map(()=>({on:false, r:""}));
+let tried = false;
+const $ = id=>document.getElementById(id);
+const td = new Date(D.today+"T00:00:00");
+const DAY = (td.getMonth()+1)+"/"+td.getDate()+"（"+"日月火水木金土"[td.getDay()]+"）";
+let PC = 0;
+function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=ITEMS.map(()=>({on:false,r:""}));tried=false;
+  $("ttl").textContent=HEAD.split("\n").pop().split("｜")[0];
+  $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline;
+  $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+b.p,0); $("pc").textContent = PC;
+  const o=D.sessions.find(x=>x!==S); $("sw").style.display=o?"block":"none";
+  if(o) $("sw").textContent=`→ ${o.deadline}の開店時チェックはこちら`;
+  $("pv").classList.remove("show"); $("ph").classList.remove("show"); render(); window.scrollTo(0,0);}
+$("sw").onclick=e=>{e.preventDefault();const o=D.sessions.find(x=>x!==S);if(o)setS(o);};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function render(){
+  const ul=$("list"); ul.innerHTML="";
+  if(!ITEMS.length){ul.innerHTML='<li><div class="row">チェック項目が登録されていません。店長に連絡してください。</div></li>';return;}
+  ITEMS.forEach((it,i)=>{
+    const li=document.createElement("li");
+    if(st[i].on) li.classList.add("on");
+    if(tried && !st[i].on) li.classList.add("ng");
+    li.innerHTML=`<div class="row"><div class="cb">${st[i].on?"✓":""}</div>
+      <div class="name"><span class="no">${i+1}</span>${esc(it.n)}</div>
+      <div class="cam">${it.p?"写真"+it.p+"枚":""}</div></div>
+      ${it.h?`<div class="hint">撮るもの：${esc(it.h)}</div>`:""}
+      <div class="reason"><label>✕の理由と対応（例：洗剤切れ、11:30までに補充して清掃）</label>
+      <input value="${esc(st[i].r)}" placeholder="理由と、いつまでにどうするか"></div>`;
+    li.querySelector(".cb").onclick=()=>{st[i].on=!st[i].on; render(); upd();};
+    li.querySelector(".name").onclick=()=>li.classList.toggle("open");
+    li.querySelector("input").oninput=e=>{st[i].r=e.target.value.replace(/\n/g," "); upd();};
+    ul.appendChild(li);
+  });
+  upd();
+}
+function text(){
+  let t=HEAD+"\n"+DAY;
+  ITEMS.forEach((it,i)=>{
+    t+="\n"+(st[i].on?"⭕":"✕")+" "+it.n+(it.p?"\u{1F4F7}"+it.p:"");
+    if(!st[i].on) t+="\n　→ "+st[i].r.trim();
+  });
+  t+="\n\u{1F4F7} 写真 合計"+PC+"枚";
+  return t;
+}
+function upd(){
+  $("cnt").textContent=st.filter(s=>s.on).length;
+  const miss=st.filter(s=>!s.on && !s.r.trim()).length;
+  $("msg").style.color="#cf222e";
+  $("msg").textContent = tried && miss ? `チェックがない項目が${miss}件あります。✕の理由と対応を書くと送れます。` : "";
+}
+function ready(){
+  if(!ITEMS.length) return false;
+  tried=true; render();
+  if(st.some(s=>!s.on && !s.r.trim())) return false;
+  const t=text();
+  $("pv").textContent="【LINEに送られる文章】\n\n"+t; $("pv").classList.add("show");
+  $("ph").innerHTML="\u{1F4F7} このあと、写真<b>"+PC+"枚</b>を<b>番号順に選んで</b>同じグループに送ってください。";
+  $("ph").classList.add("show");
+  return t;
+}
+$("send").onclick=()=>{const t=ready(); if(!t) return;
+  const a=$("lk"); a.href="https://line.me/R/share?text="+encodeURIComponent(t); a.click();};
+$("copy").onclick=()=>{const t=ready(); if(!t) return;
+  const ok=()=>{$("msg").style.color="#1a7f37"; $("msg").textContent="コピーしました。グループに貼り付けて送ってください。";};
+  const fb=()=>{const x=document.createElement("textarea");x.value=t;document.body.appendChild(x);x.select();try{document.execCommand("copy");ok()}catch(e){}x.remove();};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,fb);else fb();};
+setS(S);
+</script>
+</body>
+</html>
