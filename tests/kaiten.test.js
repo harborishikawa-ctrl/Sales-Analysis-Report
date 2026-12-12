@@ -63,4 +63,34 @@ const ng2 = G.kaitenReplyText('shirokichi', '2026-12-12', S17, { miss: [], ng: [
 has(ng2, '⚠️ 17時の開店報告　確認1件', '1行目（1件）');
 has(ng2, '・エアコン稼働\n　→ 修理を依頼済み', '✕（理由あり）');
 
+// ── ページから送信（写真つき）：記録と画面の文
+const saved = {}, logs = [], trashed = [];
+sandbox.LockService = { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) };
+sandbox.ktToday = () => '2026-12-13';
+sandbox.ktNow = () => '10:52';
+sandbox.ktGet = () => null;
+sandbox.ktSet = (c, d, sid, r) => { saved[sid] = r; };
+sandbox.ktLog = (c, d, S, r, url) => logs.push([S.deadline, r.ph, url]);
+const fakeFiles = ['A', 'B', 'OLD', 'C', 'D'].map((id) => ({ getId: () => id, setTrashed: () => trashed.push(id) }));
+sandbox.ktPhotoFolder_ = () => ({ getUrl: () => 'https://drive/x', getFiles: () => { let i = 0; return { hasNext: () => i < fakeFiles.length, next: () => fakeFiles[i++] }; } });
+const sub = G.apiKaitenSubmit({ code: 'shirokichi', sid: '11', marks: [
+  { n: 'HACCP記録', on: true, ph: ['A'] }, { n: 'お米・味噌汁・フライヤー温度', on: true, ph: ['B', 'C', 'D'] }, { n: 'エアコン稼働', on: false, r: '修理を依頼済み', ph: [] }] });
+eq(saved['11'].ph, 4, '保存した写真の枚数');
+eq(saved['11'].pm, [], '写真不足なし');
+eq(trashed, ['OLD'], '撮り直して外した写真だけ消す');
+eq(logs[0], ['11:00', 4, 'https://drive/x'], '記録シートに写真フォルダ');
+has(sub.text, '⚠️ 11時の開店報告　確認1件', '画面の1行目');
+hasNot(sub.text, '番号順に', 'ページから送ったときは「番号順に」を出さない');
+eq(sub.ok, false, '✕があるときは注意の色');
+
+// 写真が足りない（ページを通さず送られた場合の保険）
+const sub2 = G.apiKaitenSubmit({ code: 'shirokichi', sid: '11', marks: [
+  { n: 'HACCP記録', on: true, ph: ['A'] }, { n: 'お米・味噌汁・フライヤー温度', on: true, ph: ['B'] }, { n: 'エアコン稼働', on: true, ph: ['C'] }] });
+has(sub2.text, '【写真が足りない】\n・お米・味噌汁・フライヤー温度 1／3枚', '写真不足の表示');
+const ok2 = G.apiKaitenSubmit({ code: 'shirokichi', sid: '11', marks: [
+  { n: 'HACCP記録', on: true, ph: ['A'] }, { n: 'お米・味噌汁・フライヤー温度', on: true, ph: ['B', 'C', 'D'] }, { n: 'エアコン稼働', on: true, ph: ['E'] }] });
+eq(ok2.ok, true, '問題なし');
+has(ok2.text, '✅ 11時の開店報告OK', '問題なしの1行目');
+has(ok2.text, '📷 写真5枚 保存しました', '写真の保存');
+
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);

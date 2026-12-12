@@ -1174,10 +1174,73 @@ function kaitenPage_(code, sid, dateOverride) {
   const sessions = K.sessions.map((x) => ({ id: x.id, head: x.head, deadline: x.deadline, items: kaitenItems(code, x.id) }));
   const def = sid || (ktNow() >= '14:00' && K.sessions.length > 1 ? K.sessions[1].id : K.sessions[0].id);
   const t = HtmlService.createTemplateFromFile('kaiten');
-  t.payload = JSON.stringify({ shop: K.name, today: dateOverride || ktToday(), sessions, sid: def }).replace(/</g, '\\u003c');
+  t.payload = JSON.stringify({ code, shop: K.name, today: dateOverride || ktToday(), sessions, sid: def }).replace(/</g, '\\u003c');
   return t.evaluate().setTitle(K.name + ' 開店時チェック').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+
+// ── ページから送る（写真つき） ─────────────
+//   本部のBotが入っているグループには「報告チェック」が入れない（LINEの決まりで公式アカウントは1グループに1つ）。
+//   そのため、チェックはページで送信したときに行い、写真もページから受け取ってドライブに保存する。
+const KT_PHOTO_ROOT = '開店チェックの写真';
+function ktPhotoRoot_() {
+  const P = PropertiesService.getScriptProperties();
+  const id = P.getProperty('KT_PHOTO_FOLDER');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* 作り直す */ } }
+  const ps = DriveApp.getFileById(ss().getId()).getParents();
+  const f = (ps.hasNext() ? ps.next() : DriveApp.getRootFolder()).createFolder(KT_PHOTO_ROOT);
+  P.setProperty('KT_PHOTO_FOLDER', f.getId());
+  return f;
+}
+function ktSub_(parent, name) { const it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
+function ktPhotoFolder_(code, iso, sid) { return ktSub_(ktSub_(ktPhotoRoot_(), iso), KAITEN[code].store + '_' + sid + '時'); }
+
+/** 写真を1枚受け取って保存する（撮った・選んだ順に1枚ずつ届く） */
+function apiKaitenPhoto(p) {
+  const K = KAITEN[p && p.code];
+  if (!K || !ktSess(p.code, p.sid)) throw new Error('URLが違います。ページを開き直してください。');
+  const name = String(p.name || '').replace(/[\\/:*?"<>|]/g, '').slice(0, 40);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const folder = ktPhotoFolder_(p.code, ktToday(), p.sid);
+    const blob = Utilities.newBlob(Utilities.base64Decode(p.data), 'image/jpeg', `${String(Number(p.i) + 1).padStart(2, '0')}-${Number(p.k) + 1}_${name}.jpg`);
+    return folder.createFile(blob).getId();
+  } finally { lock.releaseLock(); }
+}
+
+/** チェックを送信：記録して、画面に出す確認の文を返す */
+function apiKaitenSubmit(p) {
+  const code = p && p.code, K = KAITEN[code], S = K && ktSess(code, p.sid);
+  if (!S) throw new Error('URLが違います。ページを開き直してください。');
+  const iso = ktToday(), items = kaitenItems(code, S.id), got = {};
+  (p.marks || []).forEach((m) => { got[String(m.n)] = m; });
+  const ng = [], miss = [], pm = [], keep = {};
+  let ph = 0;
+  items.forEach((it) => {
+    const m = got[it.n];
+    if (!m) { miss.push(it.n); return; }
+    const ids = (m.ph || []).filter(Boolean);
+    ids.forEach((id) => { keep[id] = true; });
+    ph += ids.length;
+    if (!m.on) ng.push({ n: it.n, r: String(m.r || '').trim() });
+    else if (ids.length < it.p) pm.push(`${it.n} ${ids.length}／${it.p}枚`);
+  });
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  let rep, url = '';
+  try {
+    // 撮り直して使わなくなった写真は消す
+    try {
+      const folder = ktPhotoFolder_(code, iso, S.id), fs = folder.getFiles();
+      while (fs.hasNext()) { const f = fs.next(); if (!keep[f.getId()]) f.setTrashed(true); }
+      url = folder.getUrl();
+    } catch (e) { console.error('写真の整理に失敗：' + e); }
+    const prev = ktGet(code, iso, S.id);
+    rep = { ng, miss, pm, need: items.reduce((a, b) => a + b.p, 0), ph, t: ktNow(), n: prev ? (prev.n || 1) + 1 : 1, via: 'page' };
+    ktSet(code, iso, S.id, rep);
+    ktLog(code, iso, S, rep, url);
+  } finally { lock.releaseLock(); }
+  return { ok: !ng.length && !miss.length && !pm.length, text: kaitenReplyText(code, iso, S, rep) };
+}
 
 // ── LINE ──────────────────────────────
 
@@ -1269,9 +1332,11 @@ function kaitenReplyText(code, iso, S, rep) {
   const K = KAITEN[code];
   // 回の名前：「11:00」→「11時」（分があるときは「11:30」のまま）
   const lab = /:00$/.test(S.deadline) ? Number(S.deadline.split(':')[0]) + '時' : S.deadline;
-  const issues = rep.miss.length + rep.ng.length;
+  const pm = rep.pm || [];
+  const issues = rep.miss.length + rep.ng.length + pm.length;
   const L = [issues ? `⚠️ ${lab}の開店報告　確認${issues}件` : `✅ ${lab}の開店報告OK`];
   if (rep.miss.length) L.push('', `【${S.deadline}までに送り直し】`, ...rep.miss.map((n) => `・${n}：報告なし`));
+  if (pm.length) L.push('', '【写真が足りない】', ...pm.map((x) => '・' + x));
   if (rep.ng.length) L.push('', '【✕の項目】', ...rep.ng.map((x) => (x.r ? `・${x.n}\n　→ ${x.r}` : `・${x.n}：理由を書いて\n　送り直してください`)));
   const g = ktGoal(code, iso);
   if (g && (g.sales || g.labor)) {
@@ -1283,7 +1348,8 @@ function kaitenReplyText(code, iso, S, rep) {
     const y = ktShift(iso, -1);
     if (!ktClosed(code, y)) L.push('', '【昨日】', ...[ktReports(code, y), ktOrder(code, y)].filter(Boolean));
   }
-  if (rep.need) L.push('', `📷 写真${rep.need}枚を番号順に`);
+  if (rep.via === 'page') { if (!pm.length && rep.ph) L.push('', `📷 写真${rep.ph}枚 保存しました`); }
+  else if (rep.need) L.push('', `📷 写真${rep.need}枚を番号順に`);
   return L.join('\n');
 }
 
@@ -1344,14 +1410,16 @@ function ktLogSheet() {
   let sh = ss().getSheetByName(KT_LOG);
   if (!sh) {
     sh = ss().insertSheet(KT_LOG);
-    sh.appendRow(['日付', '店舗', '回', '送った時刻', '何回目', '✕の項目', '報告にない項目', '写真（必要枚数）', '締切後の確認']);
+    sh.appendRow(['日付', '店舗', '回', '送った時刻', '何回目', '✕の項目', '報告にない項目', '写真（必要枚数）', '締切後の確認', '写真フォルダ']);
   }
+  if (!sh.getRange(1, 10).getValue()) sh.getRange(1, 10).setValue('写真フォルダ');
   return sh;
 }
-function ktLog(code, iso, S, r) {
+function ktLog(code, iso, S, r, url) {
   const sh = ktLogSheet(), row = sh.getLastRow() + 1;
   sh.getRange(row, 1, 1, 4).setNumberFormat('@');
-  sh.getRange(row, 1, 1, 9).setValues([[iso, KAITEN[code].store, S.deadline, r.t, r.n, r.ng.map((x) => x.n + (x.r ? `（${x.r}）` : '')).join('、'), r.miss.join('、'), r.need, '']]);
+  const photo = r.via === 'page' ? `${r.ph}枚（必要${r.need}枚）` : r.need;
+  sh.getRange(row, 1, 1, 10).setValues([[iso, KAITEN[code].store, S.deadline, r.t, r.n, r.ng.map((x) => x.n + (x.r ? `（${x.r}）` : '')).join('、'), r.miss.join('、'), photo, '', url || '']]);
 }
 function ktMark(code, iso, dl, txt) {
   const sh = ktLogSheet(), n = sh.getLastRow();
@@ -1364,7 +1432,14 @@ function ktMark(code, iso, dl, txt) {
 
 
 /** 締切すぎに動く：問題がある店だけ、石川さんに1通 */
-function kaitenCheck11() { kaitenCheck('11'); }
+function kaitenCheck11() { kaitenCheck('11'); ktCleanPhotos_(); }
+/** 30日より前の写真フォルダをゴミ箱へ */
+function ktCleanPhotos_() {
+  try {
+    const cut = ktShift(ktToday(), -30), it = ktPhotoRoot_().getFolders();
+    while (it.hasNext()) { const f = it.next(); if (/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) && f.getName() < cut) f.setTrashed(true); }
+  } catch (e) { console.error('古い写真の整理に失敗：' + e); }
+}
 function kaitenCheck17() { kaitenCheck('17'); }
 function kaitenCheck(sid) {
   const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
@@ -1380,7 +1455,8 @@ function kaitenCheck(sid) {
       if (r.t > S.deadline) w.push(`提出 ${r.t}（締切${S.deadline}）`);
       r.miss.forEach((n) => w.push(n + '：報告なし'));
       r.ng.forEach((x) => w.push(x.n + '：✕' + (x.r ? `（${x.r}）` : '')));
-      if ((r.ph || 0) < r.need) w.push(`写真 ${r.ph || 0}／${r.need}枚`);
+      if (r.via === 'page') (r.pm || []).forEach((x) => w.push('写真 ' + x));
+      else if ((r.ph || 0) < r.need) w.push(`写真 ${r.ph || 0}／${r.need}枚`);
       ktMark(code, iso, S.deadline, w.length ? w.join('、') : 'OK');
     }
     if (w.length) lines.push('✕ ' + K.name + '\n・' + w.join('\n・'));
@@ -1395,11 +1471,12 @@ function setupKaiten() {
   ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck17').timeBased().atHour(17).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   UrlFetchApp.fetch('https://api.line.me/v2/bot/info', { headers: { Authorization: 'Bearer ' + lineToken() }, muteHttpExceptions: true });
+  console.log('写真の保存先：' + ktPhotoRoot_().getUrl());
   console.log('開店報告Botの準備ができました');
 }
 
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { handleLine, doPost, parseKaiten, kaitenReplyText, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }

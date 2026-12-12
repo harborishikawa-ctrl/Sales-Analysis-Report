@@ -8,24 +8,32 @@
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#eef1f4;color:#1f2328}
-  .wrap{max-width:420px;margin:0 auto;background:#fff;min-height:100vh;padding-bottom:170px}
+  .wrap{max-width:420px;margin:0 auto;background:#fff;min-height:100vh;padding-bottom:200px}
   header{background:#06c755;color:#fff;padding:14px 16px}
   header .t{font-size:18px;font-weight:700}
   header .s{font-size:13px;opacity:.95;margin-top:2px}
   .bar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;font-size:13px;background:#f6f8fa;border-bottom:1px solid #e3e6ea}
   .bar b{font-size:15px}
-  .note{margin:10px 16px 4px;font-size:12px;color:#57606a}
+  .note{margin:10px 16px 4px;font-size:12px;color:#57606a;line-height:1.6}
+  .note b{color:#1f2328}
   ul{list-style:none;margin:0;padding:0}
   li{border-bottom:1px solid #eef0f2}
-  .row{display:flex;align-items:center;padding:12px 16px;gap:12px}
+  .row{display:flex;align-items:center;padding:12px 16px 8px;gap:12px}
   .cb{width:28px;height:28px;border:2px solid #b8c0c8;border-radius:6px;flex:none;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff;cursor:pointer}
   li.on .cb{background:#06c755;border-color:#06c755}
   .name{flex:1;font-size:15px;cursor:pointer}
   .no{color:#8b949e;font-size:13px;margin-right:4px}
   .cam{font-size:12px;color:#cf222e;font-weight:700;white-space:nowrap}
-  .hint{display:none;padding:0 16px 10px 56px;font-size:12px;color:#57606a}
+  li.full .cam{color:#1a7f37}
+  .hint{display:none;padding:0 16px 8px 56px;font-size:12px;color:#57606a}
   li.open .hint{display:block}
-  .pending{font-size:11px;color:#bf8700;margin-left:4px}
+  .shots{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px 56px}
+  .shot{width:64px;height:64px;border-radius:8px;border:2px dashed #b8c0c8;background:#f6f8fa center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:12px;color:#57606a;cursor:pointer;position:relative;padding:0;font-weight:400}
+  .shot.has{border:2px solid #06c755}
+  .shot.up::after{content:"送信中";position:absolute;bottom:0;left:0;right:0;font-size:10px;background:rgba(0,0,0,.55);color:#fff;border-radius:0 0 6px 6px}
+  .shot.err{border-color:#cf222e}
+  .shot.err::after{content:"もう一度";position:absolute;bottom:0;left:0;right:0;font-size:10px;background:#cf222e;color:#fff;border-radius:0 0 6px 6px}
+  li.need .shot:not(.has){border-color:#cf222e;color:#cf222e}
   .reason{display:none;padding:0 16px 12px 56px}
   li.ng .reason{display:block}
   li.ng .cb{border-color:#cf222e}
@@ -35,7 +43,14 @@
   .foot .in{max-width:420px;margin:0 auto;background:#fff;border-top:1px solid #e3e6ea;padding:10px 16px 14px}
   .msg{font-size:12px;color:#cf222e;min-height:16px;margin-bottom:6px}
   button{width:100%;padding:14px;font-size:16px;font-weight:700;border:0;border-radius:8px;background:#06c755;color:#fff;cursor:pointer}
+  button:disabled{background:#8ddcae}
   button.sub{background:#fff;color:#57606a;border:1px solid #d0d7de;font-size:13px;padding:8px;margin-top:6px;font-weight:400}
+  button.done{background:#fff;color:#1a7f37;border:2px solid #1a7f37}
+  .step{display:none}
+  .step + .step{margin-top:8px}
+  .result{display:none;margin:14px 16px;padding:12px;border-radius:8px;white-space:pre-wrap;font-size:14px;line-height:1.6;border:2px solid #1a7f37;background:#dafbe1}
+  .result.warn{border-color:#bf8700;background:#fff8c5}
+  .result.show{display:block}
   .preview{display:none;margin:14px 16px;padding:12px;background:#f6f8fa;border:1px solid #e3e6ea;border-radius:8px;white-space:pre-wrap;font-size:13px;line-height:1.6}
   .preview.show{display:block}
   .ph{margin:0 16px;font-size:13px;color:#1f2328;display:none;background:#fff8c5;border:1px solid #eac54f;border-radius:8px;padding:10px}
@@ -48,86 +63,169 @@
     <div class="t" id="ttl">開店時チェック</div>
     <div class="s"><span id="shop"></span>｜<span id="d"></span>｜締切 <span id="dl"></span></div>
   </header>
-  <div class="bar"><span>チェック <b id="cnt">0</b> / <span id="tot"></span></span><span style="color:#cf222e">写真 計 <b id="pc"></b> 枚</span></div>
-  <div class="note">□をタップでチェック。項目名をタップすると撮るものが出ます。<a href="#" id="sw" style="display:block;margin-top:6px;color:#0969da"></a></div>
+  <div class="bar"><span>チェック <b id="cnt">0</b> / <span id="tot"></span></span><span>写真 <b id="pg">0</b> / <b id="pc"></b> 枚</span></div>
+  <div class="note">□をタップでチェック。項目名をタップすると撮るものが出ます。<br><b>写真は先にカメラで撮っておき、各項目の「📷」を押してアルバムから選んでください。</b>（同じ写真をLINEにも送ります）<a href="#" id="sw" style="display:block;margin-top:6px;color:#0969da"></a></div>
   <ul id="list"></ul>
+  <div class="result" id="res"></div>
   <div class="ph" id="ph"></div>
   <div class="preview" id="pv"></div>
 </div>
 <div class="foot"><div class="in">
   <div class="msg" id="msg"></div>
-  <button id="send">LINEで送る</button>
-  <button class="sub" id="copy">うまく開かないとき：文章をコピー</button>
+  <button id="send">チェックを送信</button>
+  <button class="step" id="s1">① 報告文をLINEで送る</button>
+  <button class="step" id="s2">② 写真をLINEで送る</button>
+  <button class="sub" id="copy">うまく開かないとき：報告文をコピー</button>
   <a id="lk" href="#" target="_top" style="display:none">line</a>
 </div></div>
+<input type="file" id="file" accept="image/*" multiple style="display:none">
 <script>
 const D = <?!= payload ?>;
 let S = D.sessions.find(x=>x.id===D.sid)||D.sessions[0];
 let ITEMS = S.items, HEAD = S.head;
-let st = ITEMS.map(()=>({on:false, r:""}));
-let tried = false;
+let st = [];
+let tried = false, sent = false;
 const $ = id=>document.getElementById(id);
 const td = new Date(D.today+"T00:00:00");
 const DAY = (td.getMonth()+1)+"/"+td.getDate()+"（"+"日月火水木金土"[td.getDay()]+"）";
 let PC = 0;
-function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=ITEMS.map(()=>({on:false,r:""}));tried=false;
+const run = (fn, arg)=>new Promise((ok, ng)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[fn](arg));
+const blank = ()=>ITEMS.map(()=>({on:false, r:"", ph:[]}));  // ph：{blob, url, id, up, err}
+
+function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();tried=false;sent=false;
   $("ttl").textContent=HEAD.split("\n").pop().split("｜")[0];
   $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline;
   $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+b.p,0); $("pc").textContent = PC;
   const o=D.sessions.find(x=>x!==S); $("sw").style.display=o?"block":"none";
   if(o) $("sw").textContent=`→ ${o.deadline}の開店時チェックはこちら`;
-  $("pv").classList.remove("show"); $("ph").classList.remove("show"); render(); window.scrollTo(0,0);}
-$("sw").onclick=e=>{e.preventDefault();const o=D.sessions.find(x=>x!==S);if(o)setS(o);};
+  ["pv","ph","res"].forEach(k=>$(k).classList.remove("show"));
+  $("send").style.display="block"; $("s1").style.display=$("s2").style.display="none";
+  render(); window.scrollTo(0,0);}
+$("sw").onclick=e=>{e.preventDefault();if(sent&&!confirm("送信したチェックは記録されています。もう一方の回を開きますか？"))return;const o=D.sessions.find(x=>x!==S);if(o)setS(o);};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
 function render(){
   const ul=$("list"); ul.innerHTML="";
   if(!ITEMS.length){ul.innerHTML='<li><div class="row">チェック項目が登録されていません。店長に連絡してください。</div></li>';return;}
   ITEMS.forEach((it,i)=>{
-    const li=document.createElement("li");
-    if(st[i].on) li.classList.add("on");
-    if(tried && !st[i].on) li.classList.add("ng");
-    li.innerHTML=`<div class="row"><div class="cb">${st[i].on?"✓":""}</div>
+    const li=document.createElement("li"), x=st[i], n=x.ph.length;
+    if(x.on) li.classList.add("on");
+    if(it.p && n>=it.p) li.classList.add("full");
+    if(tried && !x.on) li.classList.add("ng");
+    if(tried && x.on && n<it.p) li.classList.add("need");
+    let shots="";
+    if(it.p){
+      x.ph.forEach((p,k)=>{shots+=`<button type="button" class="shot has${p.up?" up":""}${p.err?" err":""}" data-k="${k}" style="background-image:url(${p.url})" aria-label="写真${k+1}"></button>`;});
+      for(let k=n;k<it.p;k++) shots+=`<button type="button" class="shot" data-add="1">📷 ${k+1}</button>`;
+    }
+    li.innerHTML=`<div class="row"><div class="cb">${x.on?"✓":""}</div>
       <div class="name"><span class="no">${i+1}</span>${esc(it.n)}</div>
-      <div class="cam">${it.p?"写真"+it.p+"枚":""}</div></div>
+      <div class="cam">${it.p?"写真 "+Math.min(n,it.p)+"/"+it.p:""}</div></div>
       ${it.h?`<div class="hint">撮るもの：${esc(it.h)}</div>`:""}
+      ${it.p?`<div class="shots">${shots}</div>`:""}
       <div class="reason"><label>✕の理由と対応（例：洗剤切れ、11:30までに補充して清掃）</label>
-      <input value="${esc(st[i].r)}" placeholder="理由と、いつまでにどうするか"></div>`;
-    li.querySelector(".cb").onclick=()=>{st[i].on=!st[i].on; render(); upd();};
+      <input value="${esc(x.r)}" placeholder="理由と、いつまでにどうするか"></div>`;
+    li.querySelector(".cb").onclick=()=>{if(lockIfSent())return; x.on=!x.on; render();};
     li.querySelector(".name").onclick=()=>li.classList.toggle("open");
-    li.querySelector("input").oninput=e=>{st[i].r=e.target.value.replace(/\n/g," "); upd();};
+    li.querySelector("input").oninput=e=>{x.r=e.target.value.replace(/\n/g," "); upd();};
+    li.querySelectorAll(".shot[data-add]").forEach(b=>b.onclick=()=>{if(lockIfSent())return; pick(i);});
+    li.querySelectorAll(".shot[data-k]").forEach(b=>b.onclick=()=>{
+      if(lockIfSent())return;
+      const k=+b.dataset.k, p=x.ph[k];
+      if(p.err){upload(i,p);return;}
+      if(confirm(`写真${k+1}を外しますか？（撮り直すときに使います）`)){x.ph.splice(k,1); render();}
+    });
     ul.appendChild(li);
   });
   upd();
 }
+function lockIfSent(){ if(!sent) return false; msg("送信したあとは変更できません。直すときは、ページを開き直して送り直してください。"); return true; }
+function msg(t, ok){ $("msg").style.color = ok ? "#1a7f37" : "#cf222e"; $("msg").textContent = t || ""; }
+
+// ── 写真：小さくしてから、1枚ずつ順番にサーバーへ送る
+let pickFor = -1;
+function pick(i){ pickFor=i; $("file").value=""; $("file").click(); }
+$("file").onchange=async e=>{
+  const i=pickFor, it=ITEMS[i], x=st[i]; if(i<0) return;
+  const files=[...e.target.files].slice(0, Math.max(0, it.p - x.ph.length));
+  for(const f of files){
+    try{ const blob=await shrink(f); const p={blob, url:URL.createObjectURL(blob), id:"", up:true, err:false}; x.ph.push(p); render(); upload(i,p); }
+    catch(err){ msg("写真を読み込めませんでした。別の写真を選んでください。"); }
+  }
+};
+function shrink(file){ return new Promise((ok, ng)=>{
+  const url=URL.createObjectURL(file), img=new Image();
+  img.onload=()=>{ const m=1280, r=Math.min(1, m/Math.max(img.width, img.height)), c=document.createElement("canvas");
+    c.width=Math.round(img.width*r); c.height=Math.round(img.height*r); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    URL.revokeObjectURL(url); c.toBlob(b=>b?ok(b):ng(new Error("変換できません")),"image/jpeg",0.75); };
+  img.onerror=()=>{URL.revokeObjectURL(url); ng(new Error("読めません"));}; img.src=url; }); }
+const b64=blob=>new Promise(ok=>{const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]); r.readAsDataURL(blob);});
+let queue=Promise.resolve();
+function upload(i,p){
+  p.up=true; p.err=false; render();
+  queue=queue.then(async()=>{
+    if(!st[i] || st[i].ph.indexOf(p)<0) return;   // 送る前に外した写真
+    try{ const k=st[i].ph.indexOf(p); p.id=await run("apiKaitenPhoto",{code:D.code, sid:S.id, i, k, name:ITEMS[i].n, data:await b64(p.blob)}); p.up=false; }
+    catch(e){ p.up=false; p.err=true; msg("写真を送れなかったものがあります。赤い写真をタップすると、もう一度送ります。"); }
+    render();
+  });
+}
+
 function text(){
-  let t=HEAD+"\n"+DAY;
+  let t=HEAD+"\n"+DAY, n=0;
   ITEMS.forEach((it,i)=>{
-    t+="\n"+(st[i].on?"⭕":"✕")+" "+it.n+(it.p?"\u{1F4F7}"+it.p:"");
+    const c=st[i].ph.length; n+=c;
+    t+="\n"+(st[i].on?"⭕":"✕")+" "+it.n+(c?"\u{1F4F7}"+c:"");
     if(!st[i].on) t+="\n　→ "+st[i].r.trim();
   });
-  t+="\n\u{1F4F7} 写真 合計"+PC+"枚";
+  t+="\n\u{1F4F7} 写真 合計"+n+"枚";
   return t;
 }
 function upd(){
   $("cnt").textContent=st.filter(s=>s.on).length;
+  $("pg").textContent=st.reduce((a,s)=>a+s.ph.length,0);
+  if(!tried||sent) return;
   const miss=st.filter(s=>!s.on && !s.r.trim()).length;
-  $("msg").style.color="#cf222e";
-  $("msg").textContent = tried && miss ? `チェックがない項目が${miss}件あります。✕の理由と対応を書くと送れます。` : "";
+  const photo=ITEMS.filter((it,i)=>st[i].on && st[i].ph.length<it.p).length;
+  msg(miss ? `チェックがない項目が${miss}件あります。✕の理由と対応を書くと送れます。` : photo ? `写真が足りない項目が${photo}件あります（赤い📷）。` : "");
 }
-function ready(){
-  if(!ITEMS.length) return false;
+
+// ── 送信：チェックを記録 → 画面に結果 → LINEへ（報告文 → 写真）
+$("send").onclick=async()=>{
+  if(!ITEMS.length) return;
   tried=true; render();
-  if(st.some(s=>!s.on && !s.r.trim())) return false;
+  if(st.some(s=>!s.on && !s.r.trim())) return;
+  if(ITEMS.some((it,i)=>st[i].on && st[i].ph.length<it.p)) return;
+  if(st.some(s=>s.ph.some(p=>p.up))){ msg("写真を送信中です。少し待ってから、もう一度押してください。"); return; }
+  if(st.some(s=>s.ph.some(p=>p.err||!p.id))){ msg("送れていない写真があります。赤い写真をタップして、もう一度送ってください。"); return; }
+  const b=$("send"); b.disabled=true; b.textContent="送信中…";
+  try{
+    const r=await run("apiKaitenSubmit",{code:D.code, sid:S.id, marks:ITEMS.map((it,i)=>({n:it.n, on:st[i].on, r:st[i].r, ph:st[i].ph.map(p=>p.id)}))});
+    sent=true; render();
+    const res=$("res"); res.textContent=r.text; res.className="result show"+(r.ok?"":" warn");
+    $("pv").textContent="【LINEに送られる文章】\n\n"+text(); $("pv").classList.add("show");
+    b.style.display="none"; $("s1").style.display="block";
+    $("s2").style.display = st.some(s=>s.ph.length) ? "block" : "none";
+    $("s2").textContent = `② 写真${st.reduce((a,s)=>a+s.ph.length,0)}枚をLINEで送る`;
+    msg("記録しました。続けて ① と ② で、定時報告のグループに送ってください。", true);
+    res.scrollIntoView({behavior:"smooth", block:"start"});
+  }catch(e){ msg("送信できませんでした。電波のよいところで、もう一度押してください。（"+(e&&e.message||e)+"）"); }
+  finally{ b.disabled=false; b.textContent="チェックを送信"; }
+};
+$("s1").onclick=()=>{ const a=$("lk"); a.href="https://line.me/R/share?text="+encodeURIComponent(text()); a.click(); $("s1").classList.add("done"); $("s1").textContent="① 報告文を送りました（もう一度送る）"; };
+$("s2").onclick=async()=>{
+  const files=[]; let no=0;
+  ITEMS.forEach((it,i)=>st[i].ph.forEach((p,k)=>{ no++; files.push(new File([p.blob], `${String(no).padStart(2,"0")}_${it.n.replace(/[\\/:*?"<>|]/g,"")}.jpg`, {type:"image/jpeg"})); }));
+  const fail=()=>{ $("ph").innerHTML="この画面からは写真を送れませんでした。LINEを開いて、<b>アルバムから写真を番号順に選んで</b>同じグループに送ってください。"; $("ph").classList.add("show"); $("ph").scrollIntoView({behavior:"smooth"}); };
+  try{
+    if(!navigator.canShare || !navigator.canShare({files})) return fail();
+    await navigator.share({files});
+    $("s2").classList.add("done"); $("s2").textContent="② 写真を送りました（もう一度送る）";
+  }catch(e){ if(e && e.name==="AbortError") return; fail(); }
+};
+$("copy").onclick=()=>{
   const t=text();
-  $("pv").textContent="【LINEに送られる文章】\n\n"+t; $("pv").classList.add("show");
-  $("ph").innerHTML="\u{1F4F7} このあと、写真<b>"+PC+"枚</b>を<b>番号順に選んで</b>同じグループに送ってください。";
-  $("ph").classList.add("show");
-  return t;
-}
-$("send").onclick=()=>{const t=ready(); if(!t) return;
-  const a=$("lk"); a.href="https://line.me/R/share?text="+encodeURIComponent(t); a.click();};
-$("copy").onclick=()=>{const t=ready(); if(!t) return;
-  const ok=()=>{$("msg").style.color="#1a7f37"; $("msg").textContent="コピーしました。グループに貼り付けて送ってください。";};
+  const ok=()=>msg("コピーしました。グループに貼り付けて送ってください。", true);
   const fb=()=>{const x=document.createElement("textarea");x.value=t;document.body.appendChild(x);x.select();try{document.execCommand("copy");ok()}catch(e){}x.remove();};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,fb);else fb();};
 setS(S);
