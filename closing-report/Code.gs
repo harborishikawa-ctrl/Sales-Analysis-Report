@@ -71,6 +71,8 @@ const SETTING_ROWS = [
   ['teijiCounts', '定時報告で数える項目（「名前:単位」をカンマ区切り）', ['10分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円', '10分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円,呼び込み来店者数:人', '15分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円']],
   ['shareWeekday', '着地の割合・平日（「時:その時間までに出ている％」をカンマ区切り）', ['13:25.7,15:50.5,17:50.5,19:66.6,21:90.7', '13:20.0,15:42.7,17:52.1,19:65.2,21:84.4', '13:20.5,15:30.2,17:35.8,19:68.1,21:97.6']],
   ['shareHoliday', '着地の割合・土日祝（「時:％」をカンマ区切り）', ['13:22.4,15:49.1,17:60.6,19:72.5,21:90.7', '13:17.6,15:46.8,17:59.8,19:71.6,21:87.8', '13:23.2,15:27.6,17:27.6,19:70.3,21:94.5']],
+  ['teijiHoursWeekday', '定時報告を送る回・平日（時をカンマ区切り。中休みの回は入れない）', ['13,15,19,21', '13,15,17,19,21', '13,15,19,21']],
+  ['teijiHoursHoliday', '定時報告を送る回・土日祝（時をカンマ区切り）', ['13,15,17,19,21', '13,15,17,19,21', '13,15,19,21']],
   ['wage', '平均時給（円・早上がりの時間の目安に使う）', [1500, 1357, 1328]],
   ['minLabor', '最低人件費（円・これより下げない。空欄なら使わない）', [31500, '', '']],
   ['decideFrom', '労働時間を減らす判断をはじめる時間（この時間の報告から）', [15, 15, 15]],
@@ -606,6 +608,8 @@ function readConfigs(includePin) {
       teijiBasis: String(raw.teijiBasis || '税抜').trim(), teijiSalesLabel: String(raw.teijiSalesLabel || '').trim(),
       teijiCounts: splitList(raw.teijiCounts).map((x) => { const [name, unit] = x.split(/[:：]/); return { name: String(name || '').trim(), unit: String(unit || '件').trim() }; }).filter((x) => x.name),
       shareWeekday: parseShares(raw.shareWeekday), shareHoliday: parseShares(raw.shareHoliday),
+      teijiHoursWeekday: splitList(raw.teijiHoursWeekday).map(Number).filter((n) => n > 0),
+      teijiHoursHoliday: splitList(raw.teijiHoursHoliday).map(Number).filter((n) => n > 0),
       wage: toNum(raw.wage), minLabor: toNum(raw.minLabor), decideFrom: toNum(raw.decideFrom) || 15, pushLine: toNum(raw.pushLine) || 90,
       resvHours: splitList(raw.resvHours).map(Number).filter((n) => n > 0),
       dinnerUnit: toNum(raw.dinnerUnit), walkin: toNum(raw.walkin) || 0,
@@ -1375,10 +1379,11 @@ function ktClosed(code, iso) {
 /** 昨日の定時報告（「定時_店舗名」シート）と閉店報告（「記録_店舗名」シート）が届いているか */
 function ktReports(code, iso) {
   const st = KAITEN[code].store, cfg = readConfigs(false)[st] || {};
-  const want = Object.keys(Object.assign({}, cfg.shareWeekday || {}, cfg.shareHoliday || {})).map(Number).sort((a, b) => a - b);
   const sh = ss().getSheetByName(TEIJI_PREFIX + st);
   const sent = {};
-  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach((r) => { if (ktIso(r[0]) === iso) sent[Number(r[1])] = true; });
+  let kubun = '';
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach((r) => { if (ktIso(r[0]) === iso) { sent[Number(r[1])] = true; if (r[3]) kubun = String(r[3]); } });
+  const want = ktTeijiHours(cfg, iso, kubun);
   const miss = want.filter((h) => !sent[h]);
   const teiji = want.length ? `定時報告 ${want.length - miss.length}／${want.length}回${miss.length ? `\n　⚠️ ${miss.map((h) => h + '時').join('・')}が未送信` : ' ✅'}` : '';
   const rec = ss().getSheetByName(REC_PREFIX + st);
@@ -1387,6 +1392,15 @@ function ktReports(code, iso) {
   return [teiji, `閉店報告 ${closed ? '✅' : '⚠️ 未送信'}`].filter(Boolean).join('\n');
 }
 
+
+/** その日に送る定時報告の回。平日か土日祝かは、その日の報告の曜日区分で決める（報告がない日は、土日なら土日祝） */
+function ktTeijiHours(cfg, iso, kubun) {
+  const p = iso.split('-').map(Number), dow = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+  const holiday = kubun ? !/平日/.test(kubun) : dow === 0 || dow === 6; // 曜日区分は「平日」か「土日祝」
+  const list = holiday ? cfg.teijiHoursHoliday : cfg.teijiHoursWeekday;
+  if (list && list.length) return list.slice().sort((a, b) => a - b);
+  return Object.keys(Object.assign({}, cfg.shareWeekday || {}, cfg.shareHoliday || {})).map(Number).sort((a, b) => a - b);
+}
 
 /** 昨日の発注（発注アプリが発注表の「発注の状況」シートに書く記録） */
 function ktOrder(code, iso) {
@@ -1478,5 +1492,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }

@@ -93,4 +93,12 @@ eq(ok2.ok, true, '問題なし');
 has(ok2.text, '✅ 11時の開店報告OK', '問題なしの1行目');
 has(ok2.text, '📷 写真5枚 保存しました', '写真の保存');
 
+// ── 定時報告を送る回（中休み）
+const cfgS = { teijiHoursWeekday: [13, 15, 19, 21], teijiHoursHoliday: [13, 15, 17, 19, 21] };
+eq(G.ktTeijiHours(cfgS, '2026-12-11', '平日'), [13, 15, 19, 21], '四郎吉の平日は17時なし');
+eq(G.ktTeijiHours(cfgS, '2026-12-12', '土日祝'), [13, 15, 17, 19, 21], '四郎吉の土日祝は17時あり');
+eq(G.ktTeijiHours(cfgS, '2026-12-13', ''), [13, 15, 17, 19, 21], '報告がない日曜は土日祝');
+eq(G.ktTeijiHours(cfgS, '2026-12-14', ''), [13, 15, 19, 21], '報告がない月曜は平日');
+eq(G.ktTeijiHours({ shareWeekday: { 13: 1, 15: 2 }, shareHoliday: { 17: 3 } }, '2026-12-14', ''), [13, 15, 17], '行がないときは前と同じ（着地の割合の時間）');
+
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);
