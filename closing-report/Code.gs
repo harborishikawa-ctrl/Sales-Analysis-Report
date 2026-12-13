@@ -313,7 +313,7 @@ function computeTeiji(cfg, input, ctx) {
 
   let action = '', cutHours = 0, needSales = 0, needCust = null, atMin = false;
   const custNow = n(input.cust);
-  const toBudget = hideFc && budget && net != null ? budget - net : null;
+  const toBudget = budget && net != null ? budget - net : null;
   const toBudgetCust = toBudget > 0 && custNow && net ? Math.ceil(toBudget / (net / custNow)) : null;
   if (forecast != null && budget && forecast < budget) {
     needSales = budget - forecast;
@@ -364,23 +364,24 @@ function computeTeiji(cfg, input, ctx) {
   (cfg.teijiCounts || []).forEach((x) => { const v = n((input.counts || {})[x.name]); L.push(`${x.name}：${v != null ? (x.unit === '円' ? yen(v) : v) : 0}${x.unit}`); });
   if (useResv) L.push(`夜の予約：${resv != null ? resv : ''}人`);
   L.push('');
+  // 予算まであと何円・何人（今の純売上と予算の差。見込みではないので、ずれない）
+  const budgetLine = toBudget == null ? '予算まであと：—'
+    : toBudget > 0 ? `予算まであと：${yen(toBudget)}円${toBudgetCust ? `（今の客単価で約${toBudgetCust}人）` : ''}`
+    : `予算達成：${signed(-toBudget)}円`;
   if (hideFc) {
     L.push('■予算まで');
-    if (toBudget == null) L.push('予算まであと：—');
-    else if (toBudget > 0) L.push(`予算まであと：${yen(toBudget)}円${toBudgetCust ? `（今の客単価で約${toBudgetCust}人）` : ''}`);
-    else L.push(`予算達成：${signed(-toBudget)}円`);
+    L.push(budgetLine);
     L.push(`次の一手：${action || '—'}`);
   } else {
     L.push('■着地見込み' + (early ? '（この時間は目安）' : ''));
     L.push(`着地見込み：${forecast != null ? yen(forecast) + '円' : '—'}`);
     L.push(`予算との差：${gap != null ? signed(gap) + '円' : '—'}`);
+    L.push(budgetLine);
     if (isFinite(fLaborRate)) L.push(`人件費率の見込み：${pct(fLaborRate)}（予算 ${pct(targetRate)}）`);
     L.push(`次の一手：${action || '—'}`);
   }
-  if (!early && needSales > 0 && (cutHours > 0 || atMin)) {
-    if (cutHours > 0) L.push(`・時間で合わせるなら：あと約${cutHours}時間減らす`);
-    L.push(`・売上で合わせるなら：あと${yen(Math.round(needSales / 100) * 100)}円${needCust ? `（今の客単価で約${needCust}人）` : ''}`);
-  }
+  // 「予算まであと◯円（約◯人）」は上に毎回出すので、ここは時間の目安だけ
+  if (!hideFc && !early && needSales > 0 && cutHours > 0) L.push(`・時間で合わせるなら：あと約${cutHours}時間減らす`);
 
 
   return { errors, net, share, forecast, method, gap, needSales, needCust, atMin, budget, laborBudget: lb, laborRate, fLaborRate, targetRate, action, cutHours, unknown, early, useResv, hideFc, toBudget, toBudgetCust, lineText: L.join('\n') };

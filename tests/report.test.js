@@ -123,6 +123,8 @@ has(th.lineText, '着地見込みは19時の報告から出します', '次の�
 const th2 = G.computeTeiji(cfgH, { date: '2026-12-13', time: 19, holiday: true, sales: 150000, labor: 40000, cust: 110, rep: 80, newc: 10 },
   { budget: 200000, laborBudget: 60000 });
 has(th2.lineText, '着地見込み：', '19時からは着地見込みを出す');
+has(th2.lineText, '予算まであと：63,636円（今の客単価で約52人）', '着地見込みを出す時間も、予算まであと何円・何人を毎回出す');
+hasNot(th2.lineText, '売上で合わせるなら', '見込みベースの「売上で合わせるなら」は出さない');
 const th3 = G.computeTeiji(cfgH, { date: '2026-12-13', time: 15, holiday: true, sales: 231000, labor: 20000, cust: 150, rep: 100, newc: 10 },
   { budget: 200000, laborBudget: 60000 });
 has(th3.lineText, '予算達成：+10,000円', '予算に届いていれば達成と出す');
