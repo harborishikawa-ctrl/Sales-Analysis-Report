@@ -129,4 +129,37 @@ const th3 = G.computeTeiji(cfgH, { date: '2026-12-13', time: 15, holiday: true, 
   { budget: 200000, laborBudget: 60000 });
 has(th3.lineText, '予算達成：+10,000円', '予算に届いていれば達成と出す');
 
+// ── 残りの人件費は、前の回からの増え方 × 全員が上がるまでの時間で見る（締めは2人残す）
+eq(G.parseClock('22時半'), 22.5, '22時半'); eq(G.parseClock('23時'), 23, '23時'); eq(G.parseClock('22:30'), 22.5, '22:30');
+const shiro = Object.assign({}, cfgT, { displayName: '四郎吉', teijiBasis: '税抜', wage: 1500, minLabor: 31500, closeAt: 22.5, closeMin: 2, forecastFrom: 15,
+  shareWeekday: G.parseShares('13:24.3、15:46.4、17:49.8、19:68.8、21:92.1'), shareHoliday: G.parseShares('13:22.1、15:54.7、17:59.7、19:75.3、21:94.6') });
+// 四郎吉 12/11(金) 21時：今の計算では「約4時間」→ 残り1.5時間・締め2人なので約1時間まで
+const s1 = G.computeTeiji(shiro, { date: '2026-12-11', time: 21, holiday: false, sales: 80049, labor: 37100, cust: 41, rep: 0, newc: 0 },
+  { budget: 150000, laborBudget: 37500, prevLabor: { 13: 7700, 15: 13300, 17: 22400, 19: 29400 } });
+eq(s1.forecast, 86900, '四郎吉12/11 着地見込み');
+eq(s1.cutHours, 1, '四郎吉12/11 減らすのは約1時間（締め2人を残す）');
+has(s1.lineText, '人件費率の見込み：49.3%', '四郎吉12/11 人件費率の見込み＝（今まで＋残りの予定）÷着地見込み');
+has(s1.action, '締め作業を前倒しして', '四郎吉12/11 次の一手');
+// 四郎吉 12/12(土) 19時：予定は予算の範囲なので時間は出さない
+const s3 = G.computeTeiji(shiro, { date: '2026-12-12', time: 19, holiday: true, sales: 147923, labor: 28000, cust: 81, rep: 0, newc: 0 },
+  { budget: 200000, laborBudget: 50000, prevLabor: { 13: 10500, 15: 16800, 17: 22400 } });
+eq(s3.forecast, 196400, '四郎吉12/12 19時 着地見込み');
+eq(s3.cutHours, 0, '四郎吉12/12 19時 時間は減らさない');
+has(s3.lineText, '人件費率の見込み：19.2%', '四郎吉12/12 19時 人件費率の見込み');
+has(s3.action, 'あと3,600円', '四郎吉12/12 19時 声かけ');
+// 川田 12/10(木) 21時：残り2時間・3人 → 約2.5時間
+const kaw = Object.assign({}, shiro, { displayName: '鰻 川田', wage: 1328, minLabor: null, closeAt: 23, forecastFrom: 21, resvHours: [15, 17],
+  shareWeekday: G.parseShares('13:12.7、15:22.4、17:22.4、19:83.2、21:99.5') });
+const s2 = G.computeTeiji(kaw, { date: '2026-12-10', time: 21, holiday: false, sales: 90649, labor: 25900, cust: 22, rep: 0, newc: 0 },
+  { budget: 100000, laborBudget: 25000, prevLabor: { 13: 6300, 15: 9800, 19: 17500 } });
+eq(s2.cutHours, 2.5, '川田12/10 約2.5時間');
+// 前の回がない・人件費が減っているときは時間を出さない
+const s4 = G.computeTeiji(shiro, { date: '2026-12-11', time: 21, holiday: false, sales: 80049, labor: 37100, cust: 41, rep: 0, newc: 0 },
+  { budget: 150000, laborBudget: 37500, prevLabor: {} });
+eq(s4.cutHours, 0, '前の回がなければ時間を出さない');
+hasNot(s4.lineText, '人件費率の見込み', '前の回がなければ人件費率の見込みも出さない');
+const s5 = G.computeTeiji(shiro, { date: '2026-12-11', time: 21, holiday: false, sales: 80049, labor: 37100, cust: 41, rep: 0, newc: 0 },
+  { budget: 150000, laborBudget: 37500, prevLabor: { 19: 40000 } });
+eq(s5.cutHours, 0, '人件費が前の回より減っていれば時間を出さない');
+
 console.log(`OK：${pass}件`);

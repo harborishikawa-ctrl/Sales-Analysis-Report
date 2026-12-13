@@ -74,6 +74,8 @@ const SETTING_ROWS = [
   ['teijiHoursWeekday', '定時報告を送る回・平日（時をカンマ区切り。中休みの回は入れない）', ['13,15,19,21', '13,15,17,19,21', '13,15,19,21']],
   ['teijiHoursHoliday', '定時報告を送る回・土日祝（時をカンマ区切り）', ['13,15,17,19,21', '13,15,17,19,21', '13,15,19,21']],
   ['wage', '平均時給（円・早上がりの時間の目安に使う）', [1500, 1357, 1328]],
+  ['closeAt', 'スタッフが全員上がる時間（例：22時半、23時）', ['22時半', '23時', '23時']],
+  ['closeMin', '締め作業に最低残す人数（早上がりの時間をこれ以上減らさない）', [2, 2, 2]],
   ['minLabor', '最低人件費（円・これより下げない。空欄なら使わない）', [31500, '', '']],
   ['decideFrom', '労働時間を減らす判断をはじめる時間（この時間の報告から）', [15, 15, 15]],
   // 11/28〜12/12の実績で、着地見込みのずれがおおむね±10%以内になる時間。それより前は「予算まであと◯円」だけを出す
@@ -306,7 +308,15 @@ function computeTeiji(cfg, input, ctx) {
   const laborRate = labor != null && net ? labor / net : NaN;
   const gap = forecast != null && budget ? forecast - budget : null;
   const targetRate = budget && lb ? lb / budget : NaN;
-  const fLaborRate = forecast && lb ? lb / forecast : NaN;
+  // 残りの人件費：前の回からの人件費の増え方（1時間あたり）× 全員が上がるまでの時間
+  //   シフトの予定は取り込めないため、今のペースで最後まで働くと見なす。昼のペースで夜を見ないよう、残り4時間以内のときだけ使う
+  const prevL = ctx.prevLabor || {};
+  const prevT = Object.keys(prevL).map(Number).filter((h) => time != null && h < time && n(prevL[h]) != null).sort((a, b) => b - a)[0];
+  const pace = labor != null && prevT != null ? (labor - Number(prevL[prevT])) / (time - prevT) : null;
+  const hoursLeft = cfg.closeAt != null && time != null ? cfg.closeAt - time : null;
+  const usePace = !!(pace > 0 && hoursLeft > 0 && hoursLeft <= 4);
+  const planned = usePace ? pace * hoursLeft : null;
+  const fLaborRate = usePace && forecast ? (labor + planned) / forecast : NaN;
   const lastTime = Math.max.apply(null, Object.keys(table).map(Number).concat([0]));
   const early = time != null && time < (cfg.decideFrom || 15);
 
@@ -326,16 +336,23 @@ function computeTeiji(cfg, input, ctx) {
   else if (!budget) action = '予算が「予算」シートにないため、判断できません。';
   else if (forecast >= budget) action = '\u{1F7E2} このままでOK（いつもどおりで大丈夫）';
   else {
-    const allowed = lb ? Math.max(lb * (forecast / budget), cfg.minLabor || 0) : 0;
-    const cut = lb ? Math.max(0, lb - allowed) : 0;
-    atMin = !!(lb && cfg.minLabor && allowed <= cfg.minLabor && cut === 0);
+    let cut = 0;
+    if (usePace && isFinite(targetRate) && wage) {
+      // 使っていい人件費（1日分）− 今までの人件費 ＝ 残りに使っていい額。予定がそれを超えた分だけ減らす
+      const allowedTotal = Math.max(forecast * targetRate, cfg.minLabor || 0);
+      const over = Math.max(0, planned - (allowedTotal - labor));
+      // 締めの最低人数は残す
+      const maxCut = Math.max(0, planned - (cfg.closeMin || 0) * hoursLeft * wage);
+      cut = Math.min(over, maxCut);
+      atMin = over > 0 && maxCut <= 0;
+    }
     cutHours = wage ? Math.ceil((cut / wage) * 2) / 2 : 0;
     const hrs = cutHours > 0 ? `人件費の調整を検討（約${cutHours}時間分）` : '';
     if (early) action = `\u{1F7E1} あと少し。声かけを少し増やす（呼び込み・おすすめ・追加注文）。人件費の調整は${cfg.decideFrom || 15}時の報告で検討`;
-    else if (!hrs && atMin) action = `\u{1F7E1} 最低人数のため、時間はこれ以上減らせません。声かけで売上を取りに行く（あと${yen(-gap)}円）`;
+    else if (!hrs && atMin) action = `\u{1F7E1} 締めの最低人数のため、時間はこれ以上減らせません。声かけで売上を取りに行く（あと${yen(-gap)}円）`;
     else if (!hrs) action = `\u{1F7E1} あと少し。声かけを少し増やす（あと${yen(-gap)}円）`;
     else if (forecast / budget >= (cfg.pushLine || 90) / 100 && time < lastTime) action = `\u{1F7E1} あと少し。声かけを少し増やす（あと${yen(-gap)}円）。次の報告でも届かなければ、${hrs}`;
-    else action = `\u{1F534} ${hrs}。早上がりや締め作業の前倒しを相談`;
+    else action = `\u{1F534} ${hrs}。締め作業を前倒しして、上がれる人から早めに上げる`;
   }
 
 
@@ -540,6 +557,15 @@ function dateKey(d) { return Utilities.formatDate(d, tz(), 'yyyy-MM-dd'); }
 function ss() { return SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID')); }
 function splitList(s) { return String(s || '').split(/[,，、]/).map((x) => x.trim()).filter(Boolean); }
 function toNum(v) { const n = Number(String(v == null ? '' : v).replace(/[,，円%％]/g, '')); return String(v == null ? '' : v).trim() !== '' && isFinite(n) ? n : null; }
+/** 「22時半」「22:30」「22.5」、シートの時刻（Date）→ 22.5。読めなければ null */
+function parseClock(v) {
+  if (v instanceof Date) return v.getHours() + v.getMinutes() / 60;
+  const t = String(v == null ? '' : v).trim();
+  let m = t.match(/^(\d{1,2})\s*[:：時]\s*(半|(\d{1,2})\s*分?)?$/);
+  if (m) return Number(m[1]) + (m[2] === '半' ? 0.5 : m[3] ? Number(m[3]) / 60 : 0);
+  m = t.match(/^\d{1,2}(\.\d+)?$/);
+  return m ? Number(t) : null;
+}
 /** 「13:25.7,15:50.5」→ {13:25.7, 15:50.5} */
 function parseShares(s) {
   const o = {};
@@ -629,7 +655,7 @@ function readConfigs(includePin) {
       shareWeekday: parseShares(raw.shareWeekday), shareHoliday: parseShares(raw.shareHoliday),
       teijiHoursWeekday: splitList(raw.teijiHoursWeekday).map(Number).filter((n) => n > 0),
       teijiHoursHoliday: splitList(raw.teijiHoursHoliday).map(Number).filter((n) => n > 0),
-      wage: toNum(raw.wage), minLabor: toNum(raw.minLabor), decideFrom: toNum(raw.decideFrom) || 15, forecastFrom: toNum(raw.forecastFrom) || 0, pushLine: toNum(raw.pushLine) || 90,
+      wage: toNum(raw.wage), minLabor: toNum(raw.minLabor), decideFrom: toNum(raw.decideFrom) || 15, closeAt: parseClock(raw.closeAt), closeMin: toNum(raw.closeMin) == null ? 2 : toNum(raw.closeMin), forecastFrom: toNum(raw.forecastFrom) || 0, pushLine: toNum(raw.pushLine) || 90,
       resvHours: splitList(raw.resvHours).map(Number).filter((n) => n > 0),
       dinnerUnit: toNum(raw.dinnerUnit), walkin: toNum(raw.walkin) || 0,
     };
@@ -843,14 +869,16 @@ function apiTeijiContext(store, pin, key) {
   delete c.pin;
   const b = budgetFor(store, key);
   const s = ss().getSheetByName(TEIJI_PREFIX + store);
-  const sent = [];
+  const sent = [], prevLabor = {};
   if (s && s.getLastRow() > 1) {
-    s.getRange(2, 1, s.getLastRow() - 1, 2).getValues().forEach((r) => {
+    s.getRange(2, 1, s.getLastRow() - 1, 7).getValues().forEach((r) => {
       const d = r[0] instanceof Date ? dateKey(r[0]) : String(r[0]);
-      if (d === key) sent.push(Number(r[1]));
+      if (d !== key) return;
+      sent.push(Number(r[1]));
+      if (r[6] !== '' && r[6] != null && isFinite(Number(r[6]))) prevLabor[Number(r[1])] = Number(r[6]); // G列＝人件費
     });
   }
-  return { cfg: c, budget: b.budget, laborBudget: b.laborBudget, sent };
+  return { cfg: c, budget: b.budget, laborBudget: b.laborBudget, sent, prevLabor };
 }
 
 
@@ -1511,5 +1539,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }

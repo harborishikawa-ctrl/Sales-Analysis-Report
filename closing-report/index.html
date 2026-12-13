@@ -412,6 +412,7 @@ function tsubmit() {
     busy = false; $('tsend').disabled = false; $('tsend').textContent = '送信する';
     if (!res.ok) { $('terrs').innerHTML = `<div class="msg bad">${(res.errors || []).map(esc).join('<br>')}</div>`; return; }
     if ((tctx.sent || []).indexOf(Number(tinput.time)) < 0) tctx.sent = (tctx.sent || []).concat([Number(tinput.time)]);
+    if (tinput.labor !== '' && tinput.labor != null) { tctx.prevLabor = Object.assign({}, tctx.prevLabor); tctx.prevLabor[Number(tinput.time)] = Number(tinput.labor); }
     $('out').textContent = res.lineText; $('doneWarn').innerHTML = '';
     $('teijiArea').hidden = true; $('done').hidden = false; window.scrollTo(0, 0);
   }).catch((e) => {
