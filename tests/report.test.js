@@ -110,4 +110,21 @@ eq(t.forecast, 173000, '定時 13時の着地見込み');
 eq(t.errors.length, 0, '定時 エラーなし');
 has(t.action, '人件費の調整は15時の報告で検討', '定時 13時は判断しない');
 
+// ── 着地見込みを出す時間より前は、金額を出さず「予算まであと」だけ（12/13 隣人13時 73,000円の例）
+const cfgH = Object.assign({}, cfgT, { forecastFrom: 19 });
+const th = G.computeTeiji(cfgH, { date: '2026-12-13', time: 13, holiday: true, sales: 80300, labor: 11900, cust: 58, rep: 49, newc: 3 },
+  { budget: 200000, laborBudget: 60000 });
+eq(th.forecast, null, '19時より前は着地見込みを出さない');
+eq(th.toBudget, 127000, '予算まであと＝予算−今の純売上');
+eq(th.toBudgetCust, 101, '今の客単価（1,258.6円）で約101人');
+has(th.lineText, '予算まであと：127,000円（今の客単価で約101人）', 'LINEに予算まであと');
+hasNot(th.lineText, '着地見込み：', 'LINEに着地見込みの金額を出さない');
+has(th.lineText, '着地見込みは19時の報告から出します', '次の一手に出す時間');
+const th2 = G.computeTeiji(cfgH, { date: '2026-12-13', time: 19, holiday: true, sales: 150000, labor: 40000, cust: 110, rep: 80, newc: 10 },
+  { budget: 200000, laborBudget: 60000 });
+has(th2.lineText, '着地見込み：', '19時からは着地見込みを出す');
+const th3 = G.computeTeiji(cfgH, { date: '2026-12-13', time: 15, holiday: true, sales: 231000, labor: 20000, cust: 150, rep: 100, newc: 10 },
+  { budget: 200000, laborBudget: 60000 });
+has(th3.lineText, '予算達成：+10,000円', '予算に届いていれば達成と出す');
+
 console.log(`OK：${pass}件`);

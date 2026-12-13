@@ -69,13 +69,15 @@ const SETTING_ROWS = [
   ['teijiBasis', '定時報告の売上の入力（税抜／税込）', ['税抜', '税込', '税抜']],
   ['teijiSalesLabel', '定時報告の売上の欄の説明', ['ユビレジの「純売上」（税抜）', 'SalesViewの「税込対象売上」（30分遅れの数字のままでOK）', 'ダイニーの売上（税抜）。閉店報告と同じく税抜で入れる']],
   ['teijiCounts', '定時報告で数える項目（「名前:単位」をカンマ区切り）', ['10分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円', '10分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円,呼び込み来店者数:人', '15分以上提供オーバー:件,サービス提供:件,Uber Eats:円,Rocket Now:円']],
-  ['shareWeekday', '着地の割合・平日（「時:その時間までに出ている％」をカンマ区切り）', ['13:25.7,15:50.5,17:50.5,19:66.6,21:90.7', '13:20.0,15:42.7,17:52.1,19:65.2,21:84.4', '13:20.5,15:30.2,17:35.8,19:68.1,21:97.6']],
-  ['shareHoliday', '着地の割合・土日祝（「時:％」をカンマ区切り）', ['13:22.4,15:49.1,17:60.6,19:72.5,21:90.7', '13:17.6,15:46.8,17:59.8,19:71.6,21:87.8', '13:23.2,15:27.6,17:27.6,19:70.3,21:94.5']],
+  ['shareWeekday', '着地の割合・平日（「時:その時間までに出ている％」をカンマ区切り）', ['13:24.3,15:46.4,17:49.8,19:68.8,21:92.1', '13:26.7,15:41.1,17:49.7,19:62.3,21:80.1', '13:12.7,15:22.4,17:22.4,19:83.2,21:99.5']],
+  ['shareHoliday', '着地の割合・土日祝（「時:％」をカンマ区切り）', ['13:22.1,15:54.7,17:59.7,19:75.3,21:94.6', '13:25.2,15:48.2,17:53.8,19:64.0,21:80.0', '13:25.5,15:31.5,17:31.5,19:81.6,21:99.5']],
   ['teijiHoursWeekday', '定時報告を送る回・平日（時をカンマ区切り。中休みの回は入れない）', ['13,15,19,21', '13,15,17,19,21', '13,15,19,21']],
   ['teijiHoursHoliday', '定時報告を送る回・土日祝（時をカンマ区切り）', ['13,15,17,19,21', '13,15,17,19,21', '13,15,19,21']],
   ['wage', '平均時給（円・早上がりの時間の目安に使う）', [1500, 1357, 1328]],
   ['minLabor', '最低人件費（円・これより下げない。空欄なら使わない）', [31500, '', '']],
   ['decideFrom', '労働時間を減らす判断をはじめる時間（この時間の報告から）', [15, 15, 15]],
+  // 11/28〜12/12の実績で、着地見込みのずれがおおむね±10%以内になる時間。それより前は「予算まであと◯円」だけを出す
+  ['forecastFrom', '着地見込みの金額を出す時間（この時間の報告から。空欄ならすべての回で出す）', [15, 19, 21]],
   ['pushLine', '「売上を取りに行く」にする目安（着地見込み÷予算が何％以上）', [90, 90, 90]],
   ['resvHours', '夜の予約人数で見込む報告の時間（カンマ区切り。空欄なら使わない）', ['', '', '15,17']],
   ['dinnerUnit', '夜の客単価（税抜・予約人数で見込むとき）', ['', '', 4200]],
@@ -294,6 +296,9 @@ function computeTeiji(cfg, input, ctx) {
     method = `今の売上÷${(share * 100).toFixed(1)}%（${holiday ? '土日祝' : '平日'}の${time}時）`;
   }
   if (forecast != null) forecast = Math.round(forecast / 100) * 100;
+  // 見込みが日によって大きくぶれる時間は、金額を出さない（「予算まであと◯円」だけ出す）
+  const hideFc = !!(time != null && cfg.forecastFrom && time < cfg.forecastFrom);
+  if (hideFc) { forecast = null; method = ''; }
 
 
   const budget = n(ctx.budget), lb = n(ctx.laborBudget), wage = n(cfg.wage);
@@ -308,11 +313,16 @@ function computeTeiji(cfg, input, ctx) {
 
   let action = '', cutHours = 0, needSales = 0, needCust = null, atMin = false;
   const custNow = n(input.cust);
+  const toBudget = hideFc && budget && net != null ? budget - net : null;
+  const toBudgetCust = toBudget > 0 && custNow && net ? Math.ceil(toBudget / (net / custNow)) : null;
   if (forecast != null && budget && forecast < budget) {
     needSales = budget - forecast;
     if (custNow && net) needCust = Math.ceil(needSales / (net / custNow));
   }
-  if (forecast == null) action = '';
+  if (hideFc) action = !budget ? '予算が「予算」シートにないため、判断できません。'
+    : toBudget != null && toBudget <= 0 ? '\u{1F7E2} もう予算に届いています。いつもどおりでOK'
+    : `いつもどおり、呼び込み・おすすめ・追加注文の声かけを続ける（着地見込みは${cfg.forecastFrom}時の報告から出します）`;
+  else if (forecast == null) action = '';
   else if (!budget) action = '予算が「予算」シートにないため、判断できません。';
   else if (forecast >= budget) action = '\u{1F7E2} このままでOK（いつもどおりで大丈夫）';
   else {
@@ -354,18 +364,26 @@ function computeTeiji(cfg, input, ctx) {
   (cfg.teijiCounts || []).forEach((x) => { const v = n((input.counts || {})[x.name]); L.push(`${x.name}：${v != null ? (x.unit === '円' ? yen(v) : v) : 0}${x.unit}`); });
   if (useResv) L.push(`夜の予約：${resv != null ? resv : ''}人`);
   L.push('');
-  L.push('■着地見込み' + (early ? '（この時間は目安）' : ''));
-  L.push(`着地見込み：${forecast != null ? yen(forecast) + '円' : '—'}`);
-  L.push(`予算との差：${gap != null ? signed(gap) + '円' : '—'}`);
-  if (isFinite(fLaborRate)) L.push(`人件費率の見込み：${pct(fLaborRate)}（予算 ${pct(targetRate)}）`);
-  L.push(`次の一手：${action || '—'}`);
+  if (hideFc) {
+    L.push('■予算まで');
+    if (toBudget == null) L.push('予算まであと：—');
+    else if (toBudget > 0) L.push(`予算まであと：${yen(toBudget)}円${toBudgetCust ? `（今の客単価で約${toBudgetCust}人）` : ''}`);
+    else L.push(`予算達成：${signed(-toBudget)}円`);
+    L.push(`次の一手：${action || '—'}`);
+  } else {
+    L.push('■着地見込み' + (early ? '（この時間は目安）' : ''));
+    L.push(`着地見込み：${forecast != null ? yen(forecast) + '円' : '—'}`);
+    L.push(`予算との差：${gap != null ? signed(gap) + '円' : '—'}`);
+    if (isFinite(fLaborRate)) L.push(`人件費率の見込み：${pct(fLaborRate)}（予算 ${pct(targetRate)}）`);
+    L.push(`次の一手：${action || '—'}`);
+  }
   if (!early && needSales > 0 && (cutHours > 0 || atMin)) {
     if (cutHours > 0) L.push(`・時間で合わせるなら：あと約${cutHours}時間減らす`);
     L.push(`・売上で合わせるなら：あと${yen(Math.round(needSales / 100) * 100)}円${needCust ? `（今の客単価で約${needCust}人）` : ''}`);
   }
 
 
-  return { errors, net, share, forecast, method, gap, needSales, needCust, atMin, budget, laborBudget: lb, laborRate, fLaborRate, targetRate, action, cutHours, unknown, early, useResv, lineText: L.join('\n') };
+  return { errors, net, share, forecast, method, gap, needSales, needCust, atMin, budget, laborBudget: lb, laborRate, fLaborRate, targetRate, action, cutHours, unknown, early, useResv, hideFc, toBudget, toBudgetCust, lineText: L.join('\n') };
 }
 
 
@@ -610,7 +628,7 @@ function readConfigs(includePin) {
       shareWeekday: parseShares(raw.shareWeekday), shareHoliday: parseShares(raw.shareHoliday),
       teijiHoursWeekday: splitList(raw.teijiHoursWeekday).map(Number).filter((n) => n > 0),
       teijiHoursHoliday: splitList(raw.teijiHoursHoliday).map(Number).filter((n) => n > 0),
-      wage: toNum(raw.wage), minLabor: toNum(raw.minLabor), decideFrom: toNum(raw.decideFrom) || 15, pushLine: toNum(raw.pushLine) || 90,
+      wage: toNum(raw.wage), minLabor: toNum(raw.minLabor), decideFrom: toNum(raw.decideFrom) || 15, forecastFrom: toNum(raw.forecastFrom) || 0, pushLine: toNum(raw.pushLine) || 90,
       resvHours: splitList(raw.resvHours).map(Number).filter((n) => n > 0),
       dinnerUnit: toNum(raw.dinnerUnit), walkin: toNum(raw.walkin) || 0,
     };

@@ -381,11 +381,11 @@ function tcalc() {
   const r = computeTeiji(tctx.cfg, tinput, tctx);
   const wd = tWeekdayHoliday();
   $('tHolHint').innerHTML = wd ? `<div class="msg warn">今日は平日（${wd}曜日）です。チェックを入れるのは<b>祝日のときだけ</b>です。祝日でなければ、チェックを外してください。</div>` : '';
-  const good = r.gap != null && r.gap >= 0;
+  const good = r.hideFc ? true : r.gap != null && r.gap >= 0;
   $('tres').innerHTML = `<div class="autos">
     <div class="auto">本日の予算<b>${tctx.budget ? yen(tctx.budget) + '円' : '未設定'}</b></div>
     <div class="auto">純売上（税抜）<b>${r.net != null ? yen(r.net) + '円' : '—'}</b></div>
-    <div class="auto">着地見込み<b class="big">${r.forecast != null ? yen(r.forecast) + '円' : '—'}</b></div>
+    ${r.hideFc ? `<div class="auto">予算まであと<b class="big">${r.toBudget == null ? '—' : r.toBudget > 0 ? yen(r.toBudget) + '円' : '達成'}</b></div>` : `<div class="auto">着地見込み<b class="big">${r.forecast != null ? yen(r.forecast) + '円' : '—'}</b></div>`}
     <div class="auto">予算との差<b class="big">${r.gap != null ? signed(r.gap) + '円' : '—'}${r.gap != null ? `<span class="pill ${good ? 'good' : 'bad'}">${good ? '届く' : '届かない'}</span>` : ''}</b></div>
     <div class="auto">人件費率（今）<b>${pct(r.laborRate)}</b></div>
     <div class="auto">人件費率の見込み<b>${pct(r.fLaborRate)}</b></div></div>
