@@ -62,7 +62,7 @@
 <div class="wrap">
   <header>
     <div class="t" id="ttl">開店時チェック</div>
-    <div class="s"><span id="shop"></span>｜<span id="d"></span>｜締切 <span id="dl"></span></div>
+    <div class="s"><span id="shop"></span>｜<span id="d"></span><span id="dlw">｜締切 <span id="dl"></span></span></div>
   </header>
   <div class="bar"><span>チェック <b id="cnt">0</b> / <span id="tot"></span></span><span>写真 <b id="pg">0</b> / <b id="pc"></b> 枚</span></div>
   <div class="note">□をタップでチェック。項目名をタップすると撮るものが出ます。<br><b>写真は、各項目の「📷」を押して撮ってください（アルバムから選んでもOK）。</b>同じ写真をLINEにも送ります。<a href="#" id="sw" style="display:block;margin-top:6px;color:#0969da"></a></div>
@@ -95,7 +95,7 @@ const blank = ()=>ITEMS.map(()=>({on:false, r:"", ph:[]}));  // ph：{blob, url,
 
 function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();tried=false;sent=false;
   $("ttl").textContent=HEAD.split("\n").pop().split("｜")[0];
-  $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline;
+  $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline; $("dlw").style.display = S.deadline ? "" : "none";
   $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+(b.opt?0:b.p),0); $("pc").textContent = PC;
   const o=D.sessions.find(x=>x!==S); $("sw").style.display=o?"block":"none";
   if(o) $("sw").textContent=`→ ${o.deadline}の開店時チェックはこちら`;

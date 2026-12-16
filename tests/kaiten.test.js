@@ -124,35 +124,31 @@ has(pushed[2], '駄目な隣人', '17:20の確認に隣人も入る');
 eq(G.KAITEN.rinjin.sessions.map((x) => x.deadline), ['11:00', '17:00'], '隣人の締切');
 has(G.kaitenReplyText('kawata', '2026-12-17', G.KAITEN.kawata.sessions[0], { miss: [], ng: [], need: 14 }), '✅ 11:30の開店報告OK', '川田ランチの返信');
 
-// ── 川田の閉店チェック
+// ── 閉店チェック（締切なし。次の日の朝に前の日の分を確認）
 const SC = G.KAITEN.kawata.closing[0];
-eq([SC.id, SC.deadline, SC.close], ['閉店', '23:00', true], '閉店チェックの回');
+eq(['shirokichi', 'rinjin', 'kawata'].map((k) => [G.KAITEN[k].closing[0].id, G.KAITEN[k].closing[0].deadline]), [['閉店', ''], ['閉店', ''], ['閉店', '']], '閉店チェックは締切なし');
 const CITEMS = [{ n: 'ガス栓', p: 1, h: '' }, { n: '入金写真（あれば）', p: 1, h: '', opt: true }];
 sandbox.kaitenItems = () => CITEMS;
 sandbox.ktNow = () => '22:48';
-logs.length = 0;
 const c1 = G.apiKaitenSubmit({ code: 'kawata', sid: '閉店', marks: [{ n: 'ガス栓', on: true, ph: ['A'] }, { n: '入金写真（あれば）', on: true, ph: [] }] });
 eq(c1.ok, true, '入金写真がなくても送れる（あれば）');
 has(c1.text, '✅ 閉店チェックOK', '閉店チェックの1行目');
 hasNot(c1.text, '今日の目標', '閉店チェックに目標は出さない');
 hasNot(c1.text, '【昨日】', '閉店チェックに昨日は出さない');
 eq(saved['閉店'].need, 1, '必要な写真は「あれば」を数えない');
-const c2 = G.apiKaitenSubmit({ code: 'kawata', sid: '閉店', marks: [{ n: 'ガス栓', on: true, ph: [] }, { n: '入金写真（あれば）', on: true, ph: [] }] });
-has(c2.text, '⚠️ 閉店チェック　確認1件', '写真がないときは確認');
-has(c2.text, '・ガス栓 0／1枚', '写真不足の項目');
-eq(G.ktDay(SC), '2026-12-17', '23時前の送信はその日');
+const c2 = G.apiKaitenSubmit({ code: 'kawata', sid: '閉店', marks: [{ n: '入金写真（あれば）', on: true, ph: [] }] });
+has(c2.text, '【送り直し】\n・ガス栓：報告なし', '閉店チェックの送り直しに時間を出さない');
+eq(G.ktDay(SC), '2026-12-17', '夜の送信はその日');
 sandbox.ktNow = () => '00:15';
 eq(G.ktDay(SC), '2026-12-16', '0時すぎの送信は前の日の分');
 eq(G.ktDay(G.KAITEN.kawata.sessions[0]), '2026-12-17', '開店チェックは日付をずらさない');
-sandbox.ktGet = () => null;
+// 12/17の朝：12/16の分を確認
+const days = [];
+sandbox.ktGet = (c, d) => { days.push(d); return c === 'shirokichi' ? { t: '00:10', ng: [], miss: [], pm: [], via: 'page' } : null; };
 sandbox.heitenCheck();
-has(pushed[3], '【閉店チェック 12/17の確認】\n✕ 駄目な隣人\n・未提出（締切23:00）\n✕ 鰻 川田\n・未提出（締切23:00）', '23:20の確認は隣人と川田');
-hasNot(pushed[3], 'とんかつ四郎吉', '23:20の確認に四郎吉は入れない（22:30締切）');
-sandbox.heitenCheck2230();
-has(pushed[4], '【閉店チェック 12/17の確認】\n✕ とんかつ四郎吉\n・未提出（締切22:30）', '22:50の確認は四郎吉だけ');
-eq(['shirokichi', 'rinjin', 'kawata'].map((k) => G.KAITEN[k].closing[0].deadline), ['22:30', '23:00', '23:00'], '閉店チェックの締切');
-sandbox.ktGet = () => ({ t: '00:10', ng: [], miss: [], pm: [], via: 'page' });
-sandbox.heitenCheck();
-has(pushed[5], '提出 00:10（締切23:00）', '0時すぎの提出は遅れ');
+eq([...new Set(days)], ['2026-12-16'], '前の日の分を見る');
+has(pushed[3], '【閉店チェック 12/16の確認】\n✕ 駄目な隣人\n・未提出\n✕ 鰻 川田\n・未提出', '未提出の店だけ');
+hasNot(pushed[3], 'とんかつ四郎吉', '0時すぎに出していれば遅れにしない');
+hasNot(pushed[3], '締切', '閉店チェックの通知に締切を出さない');
 
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);

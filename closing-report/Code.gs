@@ -1167,7 +1167,7 @@ function updateShareMenu() {
 //   スタッフの画面：このウェブアプリのURL に ?page=kaiten&shop=shirokichi（隣人は shop=rinjin、川田は shop=kawata）を付けたもの
 //   チェック項目：このファイルの「開店チェック_店舗名」シート（石川さんだけ編集）
 //   閉店チェック：?page=heiten&shop=shirokichi（rinjin・kawata）、項目は「閉店チェック_店舗名」シート
-//     締切は設定シートの「スタッフが全員上がる時間」に合わせる（四郎吉22:30・隣人23:00・川田23:00）
+//     閉店の時間は日によって違うので締切はなし。次の日の朝6:20ごろに、前の日の分を確認する
 //   LINEのキー：プロジェクトの設定 → スクリプト プロパティ に LINE_TOKEN（コードには書かない）
 // ═══════════════════════════════════════════
 
@@ -1180,7 +1180,7 @@ const KAITEN = {
       { id: '11', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n① 開店時チェック｜11:00', deadline: '11:00' },
       { id: '17', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n④ 開店時チェック｜17:00', deadline: '17:00' },
     ],
-    closing: [{ id: '閉店', head: 'とんかつ四郎吉閉店\n締めの写真チェック', deadline: '22:30', close: true }],
+    closing: [{ id: '閉店', head: 'とんかつ四郎吉閉店\n締めの写真チェック', deadline: '', close: true }],
   },
   rinjin: {
     store: '駄目な隣人', name: '駄目な隣人',
@@ -1189,7 +1189,7 @@ const KAITEN = {
       { id: '11', head: '定時報告・売上／人件費管理（駄目な隣人）\n開店時チェック（ランチ）｜11:00', deadline: '11:00' },
       { id: '17', head: '定時報告・売上／人件費管理（駄目な隣人）\n開店時チェック（ディナー）｜17:00', deadline: '17:00' },
     ],
-    closing: [{ id: '閉店', head: '駄目な隣人閉店\n締めの写真チェック', deadline: '23:00', close: true }],
+    closing: [{ id: '閉店', head: '駄目な隣人閉店\n締めの写真チェック', deadline: '', close: true }],
   },
   kawata: {
     store: '鰻川田', name: '鰻 川田',
@@ -1198,7 +1198,7 @@ const KAITEN = {
       { id: '11', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ランチ）｜11:30', deadline: '11:30' },
       { id: '17', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ディナー）｜17:00', deadline: '17:00' },
     ],
-    closing: [{ id: '閉店', head: '鰻川田閉店\n締めの写真チェック', deadline: '23:00', close: true }],
+    closing: [{ id: '閉店', head: '鰻川田閉店\n締めの写真チェック', deadline: '', close: true }],
   },
 };
 const KT_ITEMS = '開店チェック_', HT_ITEMS = '閉店チェック_';
@@ -1416,7 +1416,7 @@ function kaitenReplyText(code, iso, S, rep) {
   const issues = rep.miss.length + rep.ng.length + pm.length;
   const what = S.close ? '閉店チェック' : `${lab}の開店報告`;
   const L = [issues ? `⚠️ ${what}　確認${issues}件` : `✅ ${what}OK`];
-  if (rep.miss.length) L.push('', `【${S.deadline}までに送り直し】`, ...rep.miss.map((n) => `・${n}：報告なし`));
+  if (rep.miss.length) L.push('', S.close ? '【送り直し】' : `【${S.deadline}までに送り直し】`, ...rep.miss.map((n) => `・${n}：報告なし`));
   if (pm.length) L.push('', '【写真が足りない】', ...pm.map((x) => '・' + x));
   if (rep.ng.length) L.push('', '【✕の項目】', ...rep.ng.map((x) => (x.r ? `・${x.n}\n　→ ${x.r}` : `・${x.n}：理由を書いて\n　送り直してください`)));
   const g = S.close ? null : ktGoal(code, iso);
@@ -1535,21 +1535,21 @@ function ktCleanPhotos_() {
   } catch (e) { console.error('古い写真の整理に失敗：' + e); }
 }
 function kaitenCheck17() { kaitenCheck('17', '17:00'); }
-function heitenCheck() { kaitenCheck('閉店', '23:00'); }
-function heitenCheck2230() { kaitenCheck('閉店', '22:30'); }
+/** 閉店チェック：締切はなし。次の日の朝に、前の日の分（未提出・✕・写真不足）を確認する */
+function heitenCheck() { kaitenCheck('閉店', '', ktShift(ktToday(), -1)); }
 /** 締切の約20分後に動く。deadline を渡すと、その締切の店だけを見る（四郎吉11:00と川田11:30を分けるため） */
-function kaitenCheck(sid, deadline) {
+function kaitenCheck(sid, deadline, day) {
   const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
-  const iso = ktToday(), lines = [];
+  const iso = day || ktToday(), lines = [];
   let label = '';
   Object.keys(KAITEN).forEach((code) => {
     const K = KAITEN[code], S = ktSess(code, sid);
     if (!S || (deadline && S.deadline !== deadline) || ktClosed(code, iso)) return;
     label = S.close ? `閉店チェック ${iso.slice(5).replace('-', '/')}の確認` : `開店報告 ${iso.slice(5).replace('-', '/')} ${S.deadline}の確認`;
     const r = ktGet(code, iso, sid), w = [];
-    if (!r) w.push(`未提出（締切${S.deadline}）`);
+    if (!r) w.push(S.close ? '未提出' : `未提出（締切${S.deadline}）`);
     else {
-      if (r.t > S.deadline || (S.close && r.t < '05:00')) w.push(`提出 ${r.t}（締切${S.deadline}）`);
+      if (!S.close && r.t > S.deadline) w.push(`提出 ${r.t}（締切${S.deadline}）`);
       r.miss.forEach((n) => w.push(n + '：報告なし'));
       r.ng.forEach((x) => w.push(x.n + '：✕' + (x.r ? `（${x.r}）` : '')));
       if (r.via === 'page') (r.pm || []).forEach((x) => w.push('写真 ' + x));
@@ -1620,11 +1620,10 @@ function updateShares() {
 }
 
 
-/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ・閉店22:50ごろ・23:20ごろ）を毎日動かす */
+/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ）と、閉店チェックの確認（次の日の朝6:20ごろ）を毎日動かす */
 function setupKaiten() {
   ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('heitenCheck2230').timeBased().atHour(22).nearMinute(50).everyDays(1).inTimezone(tz()).create();
-  ScriptApp.newTrigger('heitenCheck').timeBased().atHour(23).nearMinute(20).everyDays(1).inTimezone(tz()).create();
+  ScriptApp.newTrigger('heitenCheck').timeBased().atHour(6).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('updateShares').timeBased().atHour(6).nearMinute(10).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck1130').timeBased().atHour(11).nearMinute(50).everyDays(1).inTimezone(tz()).create();
@@ -1638,5 +1637,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { KAITEN, heitenCheck, heitenCheck2230, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { KAITEN, heitenCheck, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }
