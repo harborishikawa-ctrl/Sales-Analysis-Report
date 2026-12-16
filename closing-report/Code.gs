@@ -1546,19 +1546,79 @@ function kaitenCheck(sid, deadline) {
 }
 
 
+// ── 着地の割合を毎朝つくり直す ─────────────
+//   直近28日の「定時_店舗名」の純売上 ÷ その日の締めの純売上（「記録_店舗名」）を、平日・土日（実際の曜日）× 時間ごとに中央値にする。
+//   3日分そろわない時間は、設定シートの今の値のまま。
+const SHARE_DAYS = 28, SHARE_MIN_N = 3;
+/** teiji：[[日付, 時, 純売上], …]、finals：{'2026-12-01': 締めの純売上}、today：'2026-12-17' → {weekday:{13:24.3,…}, holiday:{…}, n:{'平日13':5,…}} */
+function calcShares(teiji, finals, today, days) {
+  const from = ktShift(today, -(days || SHARE_DAYS));
+  const b = {};
+  teiji.forEach(([d, h, net]) => {
+    const iso = ktIso(d), f = Number(finals[iso]), v = Number(net), hh = Number(h);
+    if (!iso || iso >= today || iso < from || !(f > 0) || !(v > 0) || !(hh > 0)) return;
+    const r = v / f;
+    if (r > 1.1) return; // 締めより大きい報告は入力ミスとして使わない
+    const p = iso.split('-').map(Number), dow = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+    const k = (dow === 0 || dow === 6 ? '土日' : '平日') + hh;
+    (b[k] = b[k] || []).push(r);
+  });
+  const out = { weekday: {}, holiday: {}, n: {} };
+  Object.keys(b).forEach((k) => {
+    const xs = b[k].slice().sort((a, c) => a - c), m = xs.length;
+    out.n[k] = m;
+    if (m < SHARE_MIN_N) return;
+    const med = m % 2 ? xs[(m - 1) / 2] : (xs[m / 2 - 1] + xs[m / 2]) / 2;
+    out[k.indexOf('土日') === 0 ? 'holiday' : 'weekday'][Number(k.replace(/\D/g, ''))] = Math.round(med * 1000) / 10;
+  });
+  return out;
+}
+/** {13:24.3, 15:46.4} → 「13:24.3、15:46.4」 */
+function formatShares(o) { return Object.keys(o).map(Number).sort((a, c) => a - c).map((h) => `${h}:${Number(o[h]).toFixed(1)}`).join('、'); }
+/** 毎朝（setupKaiten で動かす）：3店舗の「着地の割合」を設定シートに書き直す */
+function updateShares() {
+  const book = ss(), set = book.getSheetByName(SHEET_SETTINGS);
+  if (!set) return;
+  const v = set.getDataRange().getValues(), header = v[0].map(String);
+  const base = (t) => String(t || '').split(/[（(]/)[0].trim();
+  const rowOf = (key) => { const lab = base(SETTING_ROWS.find((r) => r[0] === key)[1]); return v.findIndex((line, i) => i > 0 && base(line[0]) === lab); };
+  const rw = rowOf('shareWeekday'), rh = rowOf('shareHoliday');
+  if (rw < 0 || rh < 0) { console.warn('設定シートに「着地の割合」の行がありません'); return; }
+  const today = ktToday();
+  STORES.forEach((st) => {
+    const ci = header.indexOf(st);
+    const rec = book.getSheetByName(REC_PREFIX + st), tj = book.getSheetByName(TEIJI_PREFIX + st);
+    if (ci < 0 || !rec || !tj || rec.getLastRow() < 2 || tj.getLastRow() < 2) return;
+    const rv = rec.getDataRange().getValues(), rc = rv[0].map(String).indexOf('純売上（税抜）');
+    const tv = tj.getDataRange().getValues(), tc = tv[0].map(String).indexOf('純売上（税抜）');
+    if (rc < 0 || tc < 0) return;
+    const finals = {};
+    rv.slice(1).forEach((r) => { const iso = ktIso(r[0]); if (iso && r[rc] !== '') finals[iso] = Number(r[rc]); });
+    const c = calcShares(tv.slice(1).map((r) => [r[0], r[1], r[tc]]), finals, today);
+    const cur = { weekday: parseShares(v[rw][ci]), holiday: parseShares(v[rh][ci]) };
+    const nw = formatShares(Object.assign({}, cur.weekday, c.weekday)), nh = formatShares(Object.assign({}, cur.holiday, c.holiday));
+    set.getRange(rw + 1, ci + 1).setValue(nw);
+    set.getRange(rh + 1, ci + 1).setValue(nh);
+    console.log(`${st}　平日 ${nw}　土日祝 ${nh}　件数 ${JSON.stringify(c.n)}`);
+  });
+}
+
+
 /** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ）を毎日動かす */
 function setupKaiten() {
-  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('updateShares').timeBased().atHour(6).nearMinute(10).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck1130').timeBased().atHour(11).nearMinute(50).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck17').timeBased().atHour(17).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   UrlFetchApp.fetch('https://api.line.me/v2/bot/info', { headers: { Authorization: 'Bearer ' + lineToken() }, muteHttpExceptions: true });
   console.log('写真の保存先：' + ktPhotoRoot_().getUrl());
-  console.log('開店報告Botの準備ができました');
+  updateShares();
+  console.log('開店報告Botの準備ができました（着地の割合は毎朝6時ごろに更新）');
 }
 
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { KAITEN, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { KAITEN, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }
