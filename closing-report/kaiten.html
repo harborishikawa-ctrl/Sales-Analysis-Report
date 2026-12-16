@@ -25,6 +25,7 @@
   .no{color:#8b949e;font-size:13px;margin-right:4px}
   .cam{font-size:12px;color:#cf222e;font-weight:700;white-space:nowrap}
   li.full .cam{color:#1a7f37}
+  .cam.opt{color:#57606a;font-weight:400}
   .hint{display:none;padding:0 16px 8px 56px;font-size:12px;color:#57606a}
   li.open .hint{display:block}
   .shots{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px 56px}
@@ -95,7 +96,7 @@ const blank = ()=>ITEMS.map(()=>({on:false, r:"", ph:[]}));  // ph：{blob, url,
 function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();tried=false;sent=false;
   $("ttl").textContent=HEAD.split("\n").pop().split("｜")[0];
   $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline;
-  $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+b.p,0); $("pc").textContent = PC;
+  $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+(b.opt?0:b.p),0); $("pc").textContent = PC;
   const o=D.sessions.find(x=>x!==S); $("sw").style.display=o?"block":"none";
   if(o) $("sw").textContent=`→ ${o.deadline}の開店時チェックはこちら`;
   ["pv","ph","res"].forEach(k=>$(k).classList.remove("show"));
@@ -112,7 +113,7 @@ function render(){
     if(x.on) li.classList.add("on");
     if(it.p && n>=it.p) li.classList.add("full");
     if(tried && !x.on) li.classList.add("ng");
-    if(tried && x.on && n<it.p) li.classList.add("need");
+    if(tried && x.on && n<it.p && !it.opt) li.classList.add("need");
     let shots="";
     if(it.p){
       x.ph.forEach((p,k)=>{shots+=`<button type="button" class="shot has${p.up?" up":""}${p.err?" err":""}" data-k="${k}" style="background-image:url(${p.url})" aria-label="写真${k+1}"></button>`;});
@@ -120,10 +121,10 @@ function render(){
     }
     li.innerHTML=`<div class="row"><div class="cb">${x.on?"✓":""}</div>
       <div class="name"><span class="no">${i+1}</span>${esc(it.n)}</div>
-      <div class="cam">${it.p?"写真 "+Math.min(n,it.p)+"/"+it.p:""}</div></div>
+      <div class="cam${it.opt&&!n?" opt":""}">${it.p?(it.opt?(n?"写真 "+n:"写真 あれば"):"写真 "+Math.min(n,it.p)+"/"+it.p):""}</div></div>
       ${it.h?`<div class="hint">撮るもの：${esc(it.h)}</div>`:""}
       ${it.p?`<div class="shots">${shots}</div>`:""}
-      <div class="reason"><label>✕の理由と対応（例：洗剤切れ、11:30までに補充して清掃）</label>
+      <div class="reason"><label>✕の理由と対応（例：${S.close?"漂白剤切れ、明日の開店前に補充":"洗剤切れ、11:30までに補充して清掃"}）</label>
       <input value="${esc(x.r)}" placeholder="理由と、いつまでにどうするか"></div>`;
     li.querySelector(".cb").onclick=()=>{if(lockIfSent())return; x.on=!x.on; render();};
     li.querySelector(".name").onclick=()=>li.classList.toggle("open");
@@ -186,7 +187,7 @@ function upd(){
   $("pg").textContent=st.reduce((a,s)=>a+s.ph.length,0);
   if(!tried||sent) return;
   const miss=st.filter(s=>!s.on && !s.r.trim()).length;
-  const photo=ITEMS.filter((it,i)=>st[i].on && st[i].ph.length<it.p).length;
+  const photo=ITEMS.filter((it,i)=>st[i].on && st[i].ph.length<it.p && !it.opt).length;
   msg(miss ? `チェックがない項目が${miss}件あります。✕の理由と対応を書くと送れます。` : photo ? `写真が足りない項目が${photo}件あります（赤い📷）。` : "");
 }
 
@@ -195,7 +196,7 @@ $("send").onclick=async()=>{
   if(!ITEMS.length) return;
   tried=true; render();
   if(st.some(s=>!s.on && !s.r.trim())) return;
-  if(ITEMS.some((it,i)=>st[i].on && st[i].ph.length<it.p)) return;
+  if(ITEMS.some((it,i)=>st[i].on && st[i].ph.length<it.p && !it.opt)) return;
   if(st.some(s=>s.ph.some(p=>p.up))){ msg("写真を送信中です。少し待ってから、もう一度押してください。"); return; }
   if(st.some(s=>s.ph.some(p=>p.err||!p.id))){ msg("送れていない写真があります。赤い写真をタップして、もう一度送ってください。"); return; }
   const b=$("send"); b.disabled=true; b.textContent="送信中…";
@@ -207,7 +208,7 @@ $("send").onclick=async()=>{
     b.style.display="none"; $("s1").style.display="block";
     $("s2").style.display = st.some(s=>s.ph.length) ? "block" : "none";
     $("s2").textContent = `② 写真${st.reduce((a,s)=>a+s.ph.length,0)}枚をLINEで送る`;
-    msg("記録しました。続けて ① と ② で、定時報告のグループに送ってください。", true);
+    msg(S.close?"記録しました。続けて ① と ② で、いつものグループに送ってください。":"記録しました。続けて ① と ② で、定時報告のグループに送ってください。", true);
     res.scrollIntoView({behavior:"smooth", block:"start"});
   }catch(e){ msg("送信できませんでした。電波のよいところで、もう一度押してください。（"+(e&&e.message||e)+"）"); }
   finally{ b.disabled=false; b.textContent="チェックを送信"; }

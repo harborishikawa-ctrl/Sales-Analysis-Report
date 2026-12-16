@@ -743,6 +743,7 @@ function checkPin(cfgs, store, pin) {
 function doGet(e) {
   const q = (e && e.parameter) || {};
   if (q.page === 'kaiten') return kaitenPage_(q.shop || '', q.t || '', q.date || '');
+  if (q.page === 'heiten') return kaitenPage_(q.shop || '', '', q.date || '', true);
   const t = HtmlService.createTemplateFromFile('index');
   t.computeSrc = computeReport.toString();
   t.placeSrc = placeAmounts.toString();
@@ -1165,6 +1166,7 @@ function updateShareMenu() {
 // 開店報告（開店時チェックの画面・LINEのBot）
 //   スタッフの画面：このウェブアプリのURL に ?page=kaiten&shop=shirokichi（隣人は shop=rinjin、川田は shop=kawata）を付けたもの
 //   チェック項目：このファイルの「開店チェック_店舗名」シート（石川さんだけ編集）
+//   閉店チェック（今は川田だけ）：?page=heiten&shop=kawata、項目は「閉店チェック_店舗名」シート
 //   LINEのキー：プロジェクトの設定 → スクリプト プロパティ に LINE_TOKEN（コードには書かない）
 // ═══════════════════════════════════════════
 
@@ -1193,9 +1195,11 @@ const KAITEN = {
       { id: '11', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ランチ）｜11:30', deadline: '11:30' },
       { id: '17', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ディナー）｜17:00', deadline: '17:00' },
     ],
+    // 閉店チェック：画面は ?page=heiten&shop=kawata。締切は設定シートの「スタッフが全員上がる時間」に合わせる
+    closing: [{ id: '閉店', head: '鰻川田閉店\n締めの写真チェック', deadline: '23:00', close: true }],
   },
 };
-const KT_ITEMS = '開店チェック_';
+const KT_ITEMS = '開店チェック_', HT_ITEMS = '閉店チェック_';
 const KT_LOG = '開店報告の記録';
 
 
@@ -1208,7 +1212,11 @@ function ktIso(v) {
   return m ? `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}` : '';
 }
 function ktAddMin(hm, n) { const p = hm.split(':').map(Number), t = p[0] * 60 + p[1] + n; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; }
-function ktSess(code, sid) { return KAITEN[code].sessions.find((x) => x.id === sid); }
+function ktSess(code, sid) { const K = KAITEN[code]; return K.sessions.concat(K.closing || []).find((x) => x.id === sid); }
+/** 閉店チェックを夜中0時すぎに送ったときは、前の日の分にする */
+function ktDay(S) { return S && S.close && ktNow() < '05:00' ? ktShift(ktToday(), -1) : ktToday(); }
+/** 記録の「回」：開店は締切（11:00など）、閉店は「閉店」 */
+function ktLab(S) { return S.close ? '閉店' : S.deadline; }
 function ktYen(n) { return Math.round(Number(n)).toLocaleString('ja-JP') + '円'; }
 
 
@@ -1223,26 +1231,29 @@ function ktTable(sh, head) {
 }
 
 
-/** チェック項目。「使う」が「いいえ」の項目は出さない。「時間」が「11時だけ」などの項目は、その回だけ出す */
+/** チェック項目。「使う」が「いいえ」の項目は出さない。「時間」が「11時だけ」などの項目は、その回だけ出す。
+ *  閉店チェックは「閉店チェック_店舗名」シート。名前に「あれば」が入った項目は、写真がなくても送れる */
 function kaitenItems(code, sid) {
-  const t = ktTable(ss().getSheetByName(KT_ITEMS + KAITEN[code].store), '項目');
+  const S = ktSess(code, sid), close = !!(S && S.close);
+  const t = ktTable(ss().getSheetByName((close ? HT_ITEMS : KT_ITEMS) + KAITEN[code].store), '項目');
   if (!t) return [];
   const c = { n: t.col('項目'), p: t.col('写真の枚数'), h: t.col('撮るもの'), use: t.col('使う'), tm: t.col('時間') };
   const g = (r, i) => (i < 0 ? '' : r[i]);
   return t.rows.map((r) => ({ n: String(g(r, c.n) || '').trim(), p: Number(g(r, c.p)) || 0, h: String(g(r, c.h) || ''), use: String(g(r, c.use) || ''), tm: String(g(r, c.tm) || '').replace(/\s/g, '') }))
-    .filter((x) => x.n && !/いいえ|×|✕|使わない/.test(x.use) && (!x.tm || x.tm.indexOf(sid) >= 0))
-    .map((x) => ({ n: x.n, p: x.p, h: x.h }));
+    .filter((x) => x.n && !/いいえ|×|✕|使わない/.test(x.use) && (close || !x.tm || x.tm.indexOf(sid) >= 0))
+    .map((x) => (/あれば/.test(x.n) ? { n: x.n, p: x.p, h: x.h, opt: true } : { n: x.n, p: x.p, h: x.h }));
 }
 
 
-function kaitenPage_(code, sid, dateOverride) {
+function kaitenPage_(code, sid, dateOverride, close) {
   const K = KAITEN[code];
-  if (!K) return HtmlService.createHtmlOutput('<p style="font-size:18px;padding:20px">URLが違います。石川さんに正しいURLを確認してください。</p>');
-  const sessions = K.sessions.map((x) => ({ id: x.id, head: x.head, deadline: x.deadline, items: kaitenItems(code, x.id) }));
-  const def = sid || (ktNow() >= '14:00' && K.sessions.length > 1 ? K.sessions[1].id : K.sessions[0].id);
+  if (!K || (close && !K.closing)) return HtmlService.createHtmlOutput('<p style="font-size:18px;padding:20px">URLが違います。石川さんに正しいURLを確認してください。</p>');
+  const list = close ? K.closing : K.sessions;
+  const sessions = list.map((x) => ({ id: x.id, head: x.head, deadline: x.deadline, close: !!x.close, items: kaitenItems(code, x.id) }));
+  const def = close ? list[0].id : sid || (ktNow() >= '14:00' && K.sessions.length > 1 ? K.sessions[1].id : K.sessions[0].id);
   const t = HtmlService.createTemplateFromFile('kaiten');
-  t.payload = JSON.stringify({ code, shop: K.name, today: dateOverride || ktToday(), sessions, sid: def }).replace(/</g, '\\u003c');
-  return t.evaluate().setTitle(K.name + ' 開店時チェック').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  t.payload = JSON.stringify({ code, shop: K.name, today: dateOverride || ktDay(list.find((x) => x.id === def)), sessions, sid: def }).replace(/</g, '\\u003c');
+  return t.evaluate().setTitle(K.name + (close ? ' 閉店チェック' : ' 開店時チェック')).addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 
@@ -1260,7 +1271,7 @@ function ktPhotoRoot_() {
   return f;
 }
 function ktSub_(parent, name) { const it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
-function ktPhotoFolder_(code, iso, sid) { return ktSub_(ktSub_(ktPhotoRoot_(), iso), KAITEN[code].store + '_' + sid + '時'); }
+function ktPhotoFolder_(code, iso, sid) { return ktSub_(ktSub_(ktPhotoRoot_(), iso), KAITEN[code].store + '_' + sid + (/^\d+$/.test(sid) ? '時' : '')); }
 
 /** 写真を1枚受け取って保存する（撮った・選んだ順に1枚ずつ届く） */
 function apiKaitenPhoto(p) {
@@ -1269,7 +1280,7 @@ function apiKaitenPhoto(p) {
   const name = String(p.name || '').replace(/[\\/:*?"<>|]/g, '').slice(0, 40);
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
-    const folder = ktPhotoFolder_(p.code, ktToday(), p.sid);
+    const folder = ktPhotoFolder_(p.code, ktDay(ktSess(p.code, p.sid)), p.sid);
     const blob = Utilities.newBlob(Utilities.base64Decode(p.data), 'image/jpeg', `${String(Number(p.i) + 1).padStart(2, '0')}-${Number(p.k) + 1}_${name}.jpg`);
     return folder.createFile(blob).getId();
   } finally { lock.releaseLock(); }
@@ -1279,7 +1290,7 @@ function apiKaitenPhoto(p) {
 function apiKaitenSubmit(p) {
   const code = p && p.code, K = KAITEN[code], S = K && ktSess(code, p.sid);
   if (!S) throw new Error('URLが違います。ページを開き直してください。');
-  const iso = ktToday(), items = kaitenItems(code, S.id), got = {};
+  const iso = ktDay(S), items = kaitenItems(code, S.id), got = {};
   (p.marks || []).forEach((m) => { got[String(m.n)] = m; });
   const ng = [], miss = [], pm = [], keep = {};
   let ph = 0;
@@ -1290,7 +1301,7 @@ function apiKaitenSubmit(p) {
     ids.forEach((id) => { keep[id] = true; });
     ph += ids.length;
     if (!m.on) ng.push({ n: it.n, r: String(m.r || '').trim() });
-    else if (ids.length < it.p) pm.push(`${it.n} ${ids.length}／${it.p}枚`);
+    else if (ids.length < it.p && !it.opt) pm.push(`${it.n} ${ids.length}／${it.p}枚`);
   });
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   let rep, url = '';
@@ -1302,7 +1313,7 @@ function apiKaitenSubmit(p) {
       url = folder.getUrl();
     } catch (e) { console.error('写真の整理に失敗：' + e); }
     const prev = ktGet(code, iso, S.id);
-    rep = { ng, miss, pm, need: items.reduce((a, b) => a + b.p, 0), ph, t: ktNow(), n: prev ? (prev.n || 1) + 1 : 1, via: 'page' };
+    rep = { ng, miss, pm, need: items.reduce((a, b) => a + (b.opt ? 0 : b.p), 0), ph, t: ktNow(), n: prev ? (prev.n || 1) + 1 : 1, via: 'page' };
     ktSet(code, iso, S.id, rep);
     ktLog(code, iso, S, rep, url);
   } finally { lock.releaseLock(); }
@@ -1401,11 +1412,12 @@ function kaitenReplyText(code, iso, S, rep) {
   const lab = /:00$/.test(S.deadline) ? Number(S.deadline.split(':')[0]) + '時' : S.deadline;
   const pm = rep.pm || [];
   const issues = rep.miss.length + rep.ng.length + pm.length;
-  const L = [issues ? `⚠️ ${lab}の開店報告　確認${issues}件` : `✅ ${lab}の開店報告OK`];
+  const what = S.close ? '閉店チェック' : `${lab}の開店報告`;
+  const L = [issues ? `⚠️ ${what}　確認${issues}件` : `✅ ${what}OK`];
   if (rep.miss.length) L.push('', `【${S.deadline}までに送り直し】`, ...rep.miss.map((n) => `・${n}：報告なし`));
   if (pm.length) L.push('', '【写真が足りない】', ...pm.map((x) => '・' + x));
   if (rep.ng.length) L.push('', '【✕の項目】', ...rep.ng.map((x) => (x.r ? `・${x.n}\n　→ ${x.r}` : `・${x.n}：理由を書いて\n　送り直してください`)));
-  const g = ktGoal(code, iso);
+  const g = S.close ? null : ktGoal(code, iso);
   if (g && (g.sales || g.labor)) {
     L.push('', '【今日の目標】');
     if (g.sales) L.push('売上　' + ktYen(g.sales));
@@ -1498,7 +1510,7 @@ function ktLog(code, iso, S, r, url) {
   const sh = ktLogSheet(), row = sh.getLastRow() + 1;
   sh.getRange(row, 1, 1, 4).setNumberFormat('@');
   const photo = r.via === 'page' ? `${r.ph}枚（必要${r.need}枚）` : r.need;
-  sh.getRange(row, 1, 1, 10).setValues([[iso, KAITEN[code].store, S.deadline, r.t, r.n, r.ng.map((x) => x.n + (x.r ? `（${x.r}）` : '')).join('、'), r.miss.join('、'), photo, '', url || '']]);
+  sh.getRange(row, 1, 1, 10).setValues([[iso, KAITEN[code].store, ktLab(S), r.t, r.n, r.ng.map((x) => x.n + (x.r ? `（${x.r}）` : '')).join('、'), r.miss.join('、'), photo, '', url || '']]);
 }
 function ktMark(code, iso, dl, txt) {
   const sh = ktLogSheet(), n = sh.getLastRow();
@@ -1521,6 +1533,7 @@ function ktCleanPhotos_() {
   } catch (e) { console.error('古い写真の整理に失敗：' + e); }
 }
 function kaitenCheck17() { kaitenCheck('17', '17:00'); }
+function heitenCheck() { kaitenCheck('閉店', '23:00'); }
 /** 締切の約20分後に動く。deadline を渡すと、その締切の店だけを見る（四郎吉11:00と川田11:30を分けるため） */
 function kaitenCheck(sid, deadline) {
   const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
@@ -1529,20 +1542,20 @@ function kaitenCheck(sid, deadline) {
   Object.keys(KAITEN).forEach((code) => {
     const K = KAITEN[code], S = ktSess(code, sid);
     if (!S || (deadline && S.deadline !== deadline) || ktClosed(code, iso)) return;
-    label = S.deadline;
+    label = S.close ? `閉店チェック ${iso.slice(5).replace('-', '/')}の確認` : `開店報告 ${iso.slice(5).replace('-', '/')} ${S.deadline}の確認`;
     const r = ktGet(code, iso, sid), w = [];
     if (!r) w.push(`未提出（締切${S.deadline}）`);
     else {
-      if (r.t > S.deadline) w.push(`提出 ${r.t}（締切${S.deadline}）`);
+      if (r.t > S.deadline || (S.close && r.t < '05:00')) w.push(`提出 ${r.t}（締切${S.deadline}）`);
       r.miss.forEach((n) => w.push(n + '：報告なし'));
       r.ng.forEach((x) => w.push(x.n + '：✕' + (x.r ? `（${x.r}）` : '')));
       if (r.via === 'page') (r.pm || []).forEach((x) => w.push('写真 ' + x));
       else if ((r.ph || 0) < r.need) w.push(`写真 ${r.ph || 0}／${r.need}枚`);
-      ktMark(code, iso, S.deadline, w.length ? w.join('、') : 'OK');
+      ktMark(code, iso, ktLab(S), w.length ? w.join('、') : 'OK');
     }
     if (w.length) lines.push('✕ ' + K.name + '\n・' + w.join('\n・'));
   });
-  if (lines.length && admin) linePush(admin, `【開店報告 ${iso.slice(5).replace('-', '/')} ${label}の確認】\n` + lines.join('\n'));
+  if (lines.length && admin) linePush(admin, `【${label}】\n` + lines.join('\n'));
 }
 
 
@@ -1604,9 +1617,10 @@ function updateShares() {
 }
 
 
-/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ）を毎日動かす */
+/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ・閉店23:20ごろ）を毎日動かす */
 function setupKaiten() {
-  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck$|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('heitenCheck').timeBased().atHour(23).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('updateShares').timeBased().atHour(6).nearMinute(10).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck1130').timeBased().atHour(11).nearMinute(50).everyDays(1).inTimezone(tz()).create();
@@ -1620,5 +1634,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { KAITEN, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { KAITEN, heitenCheck, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }
