@@ -116,8 +116,12 @@ sandbox.kaitenCheck('11', '11:30');
 has(pushed[1], '【開店報告 12/17 11:30の確認】\n✕ 鰻 川田\n・未提出（締切11:30）', '11:50の確認は川田だけ');
 hasNot(pushed[1], 'とんかつ四郎吉', '11:50の確認に四郎吉は入れない');
 sandbox.kaitenCheck('17', '17:00');
-has(pushed[2], 'とんかつ四郎吉', '17時は両方');
-has(pushed[2], '鰻 川田', '17時は両方');
+has(pushed[2], 'とんかつ四郎吉', '17時は全店');
+has(pushed[2], '鰻 川田', '17時は全店');
+has(pushed[0], '駄目な隣人', '11:20の確認に隣人も入る（締切11:00）');
+hasNot(pushed[1], '駄目な隣人', '11:50の確認に隣人は入れない');
+has(pushed[2], '駄目な隣人', '17:20の確認に隣人も入る');
+eq(G.KAITEN.rinjin.sessions.map((x) => x.deadline), ['11:00', '17:00'], '隣人の締切');
 has(G.kaitenReplyText('kawata', '2026-12-17', G.KAITEN.kawata.sessions[0], { miss: [], ng: [], need: 14 }), '✅ 11:30の開店報告OK', '川田ランチの返信');
 
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);
