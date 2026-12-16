@@ -1166,7 +1166,8 @@ function updateShareMenu() {
 // 開店報告（開店時チェックの画面・LINEのBot）
 //   スタッフの画面：このウェブアプリのURL に ?page=kaiten&shop=shirokichi（隣人は shop=rinjin、川田は shop=kawata）を付けたもの
 //   チェック項目：このファイルの「開店チェック_店舗名」シート（石川さんだけ編集）
-//   閉店チェック（今は川田だけ）：?page=heiten&shop=kawata、項目は「閉店チェック_店舗名」シート
+//   閉店チェック：?page=heiten&shop=shirokichi（rinjin・kawata）、項目は「閉店チェック_店舗名」シート
+//     締切は設定シートの「スタッフが全員上がる時間」に合わせる（四郎吉22:30・隣人23:00・川田23:00）
 //   LINEのキー：プロジェクトの設定 → スクリプト プロパティ に LINE_TOKEN（コードには書かない）
 // ═══════════════════════════════════════════
 
@@ -1179,6 +1180,7 @@ const KAITEN = {
       { id: '11', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n① 開店時チェック｜11:00', deadline: '11:00' },
       { id: '17', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n④ 開店時チェック｜17:00', deadline: '17:00' },
     ],
+    closing: [{ id: '閉店', head: 'とんかつ四郎吉閉店\n締めの写真チェック', deadline: '22:30', close: true }],
   },
   rinjin: {
     store: '駄目な隣人', name: '駄目な隣人',
@@ -1187,6 +1189,7 @@ const KAITEN = {
       { id: '11', head: '定時報告・売上／人件費管理（駄目な隣人）\n開店時チェック（ランチ）｜11:00', deadline: '11:00' },
       { id: '17', head: '定時報告・売上／人件費管理（駄目な隣人）\n開店時チェック（ディナー）｜17:00', deadline: '17:00' },
     ],
+    closing: [{ id: '閉店', head: '駄目な隣人閉店\n締めの写真チェック', deadline: '23:00', close: true }],
   },
   kawata: {
     store: '鰻川田', name: '鰻 川田',
@@ -1195,7 +1198,6 @@ const KAITEN = {
       { id: '11', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ランチ）｜11:30', deadline: '11:30' },
       { id: '17', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ディナー）｜17:00', deadline: '17:00' },
     ],
-    // 閉店チェック：画面は ?page=heiten&shop=kawata。締切は設定シートの「スタッフが全員上がる時間」に合わせる
     closing: [{ id: '閉店', head: '鰻川田閉店\n締めの写真チェック', deadline: '23:00', close: true }],
   },
 };
@@ -1534,6 +1536,7 @@ function ktCleanPhotos_() {
 }
 function kaitenCheck17() { kaitenCheck('17', '17:00'); }
 function heitenCheck() { kaitenCheck('閉店', '23:00'); }
+function heitenCheck2230() { kaitenCheck('閉店', '22:30'); }
 /** 締切の約20分後に動く。deadline を渡すと、その締切の店だけを見る（四郎吉11:00と川田11:30を分けるため） */
 function kaitenCheck(sid, deadline) {
   const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
@@ -1617,9 +1620,10 @@ function updateShares() {
 }
 
 
-/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ・閉店23:20ごろ）を毎日動かす */
+/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ・閉店22:50ごろ・23:20ごろ）を毎日動かす */
 function setupKaiten() {
-  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck$|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('heitenCheck2230').timeBased().atHour(22).nearMinute(50).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('heitenCheck').timeBased().atHour(23).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('updateShares').timeBased().atHour(6).nearMinute(10).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
@@ -1634,5 +1638,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { KAITEN, heitenCheck, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { KAITEN, heitenCheck, heitenCheck2230, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }

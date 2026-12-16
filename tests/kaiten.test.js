@@ -146,10 +146,13 @@ eq(G.ktDay(SC), '2026-12-16', '0時すぎの送信は前の日の分');
 eq(G.ktDay(G.KAITEN.kawata.sessions[0]), '2026-12-17', '開店チェックは日付をずらさない');
 sandbox.ktGet = () => null;
 sandbox.heitenCheck();
-has(pushed[3], '【閉店チェック 12/17の確認】\n✕ 鰻 川田\n・未提出（締切23:00）', '23:20の確認は川田だけ');
-hasNot(pushed[3], 'とんかつ四郎吉', '閉店チェックに四郎吉は入れない');
+has(pushed[3], '【閉店チェック 12/17の確認】\n✕ 駄目な隣人\n・未提出（締切23:00）\n✕ 鰻 川田\n・未提出（締切23:00）', '23:20の確認は隣人と川田');
+hasNot(pushed[3], 'とんかつ四郎吉', '23:20の確認に四郎吉は入れない（22:30締切）');
+sandbox.heitenCheck2230();
+has(pushed[4], '【閉店チェック 12/17の確認】\n✕ とんかつ四郎吉\n・未提出（締切22:30）', '22:50の確認は四郎吉だけ');
+eq(['shirokichi', 'rinjin', 'kawata'].map((k) => G.KAITEN[k].closing[0].deadline), ['22:30', '23:00', '23:00'], '閉店チェックの締切');
 sandbox.ktGet = () => ({ t: '00:10', ng: [], miss: [], pm: [], via: 'page' });
 sandbox.heitenCheck();
-has(pushed[4], '提出 00:10（締切23:00）', '0時すぎの提出は遅れ');
+has(pushed[5], '提出 00:10（締切23:00）', '0時すぎの提出は遅れ');
 
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);
