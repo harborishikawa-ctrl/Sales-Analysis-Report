@@ -126,7 +126,7 @@ window.google = { script: { run: (function () {
   for (let k = 0; k < 3; k++) { const fc = p.waitForEvent('filechooser'); await ci(0).locator('.shot[data-add]').first().click(); await (await fc).setFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: img }); await p.waitForTimeout(150); }
   await ci(1).locator('[data-s="x"]').click();
   ok((await ci(1).locator('.shot').count()) === 0, '✕のときは写真を出さない');
-  await ci(1).locator('input[data-note]').fill('警備会社に連絡済み');
+  await ci(1).locator('input[data-note]').fill('理由のテスト');
   await ci(2).locator('[data-s="o"]').click();
   const pi = (i) => p.locator('#prepList .ci').nth(i);
   await pi(0).locator('[data-s="o"]').click();
@@ -134,7 +134,7 @@ window.google = { script: { run: (function () {
   await pi(1).locator('input[data-note]').fill('残り1');
   await p.waitForTimeout(300);
   const pv = await p.textContent('#preview');
-  ok(pv.includes('【閉店チェック】\n⭕ ガス栓（3か所）📷3\n✕ ALSOK警備中\n　→ 警備会社に連絡済み'), '見本に閉店チェックが入る');
+  ok(pv.includes('【閉店チェック】\n⭕ ガス栓（3か所）📷3\n✕ ALSOK警備中\n　→ 理由のテスト'), '見本に閉店チェックが入る');
   ok(pv.includes('【仕込みチェック】\n肉カット\n・並(2)⭕\n\n・豚汁(2)△ 残り1'), '見本に仕込みチェックが入る');
   await p.click('#send');
   for (let t = 0; t < 5 && !(await p.isVisible('#done')); t++) {
