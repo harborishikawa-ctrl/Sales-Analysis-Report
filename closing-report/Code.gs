@@ -1556,6 +1556,7 @@ function kaitenCheck(sid, deadline, day) {
   Object.keys(KAITEN).forEach((code) => {
     const K = KAITEN[code], S = ktSess(code, sid);
     if (!S || (deadline && S.deadline !== deadline) || ktClosed(code, iso)) return;
+    if (S.close && !kaitenItems(code, sid).length) return; // 閉店チェックの項目がない（全部「使う：いいえ」）店は見ない
     label = S.close ? `閉店チェック ${iso.slice(5).replace('-', '/')}の確認` : `開店報告 ${iso.slice(5).replace('-', '/')} ${S.deadline}の確認`;
     const r = ktGet(code, iso, sid), w = [];
     if (!r) w.push(S.close ? '未提出' : `未提出（締切${S.deadline}）`);
