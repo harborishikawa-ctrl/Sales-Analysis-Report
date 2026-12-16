@@ -1,4 +1,4 @@
-// 入力画面の確認（ブラウザで動かす）：その他現金入金の確認・送り直しの【訂正】・定時報告の土日祝チェック
+// 入力画面の確認（ブラウザで動かす）：その他現金入金の確認・送り直しの【訂正】・定時報告の土日祝チェック・閉店チェックと仕込みチェック
 // 使い方: node tests/ui.check.js   （Playwright が入っている環境で）
 const fs = require('fs');
 const path = require('path');
@@ -26,7 +26,11 @@ window.google = { script: { run: (function () {
   let ok = null;
   const api = {
     apiInit: () => ({ stores: ['四郎吉', '駄目な隣人', '鰻川田'], today: '2026-12-03' }),
-    apiContext: () => ({ cfg: ${JSON.stringify(cfg)}, budget: 100000, laborBudget: 30000, monthBudget: 3000000, opening: 221290,
+    apiKaitenPhoto: (a) => { window.__calls.push(['apiKaitenPhoto', a]); return 'ph' + window.__calls.length; },
+    apiContext: (s) => ({ code: s === '四郎吉' ? 'shirokichi' : '',
+      closeItems: s === '四郎吉' ? [{ n: 'ガス栓（3か所）', p: 3, h: '' }, { n: 'ALSOK警備中', p: 1, h: '' }, { n: '入金写真（あれば）', p: 1, h: '', opt: true }] : [],
+      prepItems: s === '四郎吉' ? [{ g: '肉カット', n: '並', q: '2', h: '' }, { g: '', n: '豚汁', q: '2', h: '' }] : [],
+      cfg: ${JSON.stringify(cfg)}, budget: 100000, laborBudget: 30000, monthBudget: 3000000, opening: 221290,
       prevDate: '2026-12-02', cumBefore: 0, missing: [], existing: true, existingInput: null, editedInSheet: false }),
     apiTeijiContext: () => ({ cfg: ${JSON.stringify(cfg)}, budget: 100000, laborBudget: 30000, sent: [] }),
     apiSubmit: (s, p, input, ow) => { window.__calls.push(['apiSubmit', input, ow]); return { ok: true, lineText: (ow ? '【訂正】' : '') + 'テスト', corrected: !!ow, warnings: [] }; },
@@ -41,7 +45,7 @@ window.google = { script: { run: (function () {
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '../closing-report/index.html'), 'utf8');
   html = html.replace('<?!= denomsSrc ?>', JSON.stringify(G.DENOMS)).replace('<?!= placeSrc ?>', src('placeAmounts'))
-    .replace('<?!= computeSrc ?>', src('computeReport')).replace('<?!= teijiSrc ?>', src('computeTeiji'))
+    .replace('<?!= computeSrc ?>', src('computeReport')).replace('<?!= teijiSrc ?>', src('computeTeiji')).replace('<?!= checksSrc ?>', src('buildChecks'))
     .replace('<script>', `<script>${stub}</script><script>`);
   const b = await chromium.launch();
   let p = await b.newPage({ viewport: { width: 390, height: 900 } });
@@ -99,6 +103,49 @@ window.google = { script: { run: (function () {
   await p.click('#holok');
   await p.waitForSelector('#done:not([hidden])');
   ok((await p.evaluate(() => window.__calls[0][1].holiday)) === true, '祝日と確認したら、そのまま送信する');
+
+  // ── 閉店報告の中の閉店チェック・仕込みチェック（四郎吉）
+  await p.close();
+  p = await b.newPage({ viewport: { width: 390, height: 900 } });
+  p.on('pageerror', (e) => errs.push(e.message));
+  await p.setContent(html);
+  await p.click('button[data-s="四郎吉"]');
+  await p.fill('#pin', '0000');
+  await p.click('#open');
+  await p.waitForSelector('#closeList .ci');
+  for (const [sel, v] of [['staff', 'テスト'], ['sales', '107080'], ['pays.現金', '41900'], ['pays.クレジット', '65180'], ['deposit', '70000'], ['cashPlaces.食券機の釣り銭', '35450'], ['cashPlaces.金庫（棒金含む）', '213420']]) await p.fill(`input[data-path="${sel}"]`, v);
+  if (await p.isVisible('[data-path="reason"]')) await p.fill('[data-path="reason"]', '不明');
+  await p.click('#send');
+  await p.waitForTimeout(100);
+  ok((await p.textContent('#errs')).includes('閉店チェックで、まだ押していない項目が3件'), '閉店チェックを押していないと送れない');
+  ok((await p.textContent('#errs')).includes('仕込みチェックで、まだ押していない項目が2件'), '仕込みチェックを押していないと送れない');
+  ok((await p.locator('#closeList .ci.need').count()) === 3, '押していない項目が赤くなる');
+  const img = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+  const ci = (i) => p.locator('#closeList .ci').nth(i);
+  await ci(0).locator('[data-s="o"]').click();
+  for (let k = 0; k < 3; k++) { const fc = p.waitForEvent('filechooser'); await ci(0).locator('.shot[data-add]').first().click(); await (await fc).setFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: img }); await p.waitForTimeout(150); }
+  await ci(1).locator('[data-s="x"]').click();
+  ok((await ci(1).locator('.shot').count()) === 0, '✕のときは写真を出さない');
+  await ci(1).locator('input[data-note]').fill('警備会社に連絡済み');
+  await ci(2).locator('[data-s="o"]').click();
+  const pi = (i) => p.locator('#prepList .ci').nth(i);
+  await pi(0).locator('[data-s="o"]').click();
+  await pi(1).locator('[data-s="t"]').click();
+  await pi(1).locator('input[data-note]').fill('残り1');
+  await p.waitForTimeout(300);
+  const pv = await p.textContent('#preview');
+  ok(pv.includes('【閉店チェック】\n⭕ ガス栓（3か所）📷3\n✕ ALSOK警備中\n　→ 警備会社に連絡済み'), '見本に閉店チェックが入る');
+  ok(pv.includes('【仕込みチェック】\n肉カット\n・並(2)⭕\n\n・豚汁(2)△ 残り1'), '見本に仕込みチェックが入る');
+  await p.click('#send');
+  for (let t = 0; t < 5 && !(await p.isVisible('#done')); t++) {
+    for (const id of ['#bigok', '#otherok', '#ow']) if (await p.isVisible(id)) { await p.click(id); break; }
+    await p.waitForTimeout(150);
+  }
+  await p.waitForSelector('#done:not([hidden])');
+  const sent = await p.evaluate(() => window.__calls.filter((c) => c[0] === 'apiSubmit').pop()[1].chk);
+  ok(sent.close['ガス栓（3か所）'].ph.length === 3 && sent.close['ALSOK警備中'].s === 'x' && sent.prep['｜豚汁'].r === '残り1', '送る内容にチェックと写真IDが入る');
+  ok(await p.isVisible('#sharePh'), '完了画面に「写真をLINEで送る」が出る');
+  ok((await p.evaluate(() => window.__calls.filter((c) => c[0] === 'apiKaitenPhoto').map((c) => c[1].sid + c[1].date))).every((x) => x === '閉店2026-12-03'), '写真は閉店の分として、その日の日付で保存');
 
   ok(errs.length === 0, 'ページのエラーなし ' + errs.join(' / '));
   await b.close();
