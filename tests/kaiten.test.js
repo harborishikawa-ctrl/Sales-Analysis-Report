@@ -101,4 +101,23 @@ eq(G.ktTeijiHours(cfgS, '2026-12-13', ''), [13, 15, 17, 19, 21], '報告がな�
 eq(G.ktTeijiHours(cfgS, '2026-12-14', ''), [13, 15, 19, 21], '報告がない月曜は平日');
 eq(G.ktTeijiHours({ shareWeekday: { 13: 1, 15: 2 }, shareHoliday: { 17: 3 } }, '2026-12-14', ''), [13, 15, 17], '行がないときは前と同じ（着地の割合の時間）');
 
+// ── 川田：ランチは11:30締切。11:20の確認では川田を見ず、11:50の確認で見る
+const pushed = [];
+sandbox.PropertiesService = { getScriptProperties: () => ({ getProperty: (k) => (k === 'ADMIN_ID' ? 'U1' : null) }) };
+sandbox.linePush = (to, text) => pushed.push(text);
+sandbox.ktToday = () => '2026-12-17';
+sandbox.ktGet = () => null;   // どちらの店も未提出
+sandbox.ktMark = () => {};
+eq(G.KAITEN.kawata.sessions.map((x) => x.deadline), ['11:30', '17:00'], '川田の締切');
+sandbox.kaitenCheck('11', '11:00');
+has(pushed[0], 'とんかつ四郎吉', '11:20の確認は四郎吉');
+hasNot(pushed[0], '鰻 川田', '11:20の確認に川田は入れない（締切前）');
+sandbox.kaitenCheck('11', '11:30');
+has(pushed[1], '【開店報告 12/17 11:30の確認】\n✕ 鰻 川田\n・未提出（締切11:30）', '11:50の確認は川田だけ');
+hasNot(pushed[1], 'とんかつ四郎吉', '11:50の確認に四郎吉は入れない');
+sandbox.kaitenCheck('17', '17:00');
+has(pushed[2], 'とんかつ四郎吉', '17時は両方');
+has(pushed[2], '鰻 川田', '17時は両方');
+has(G.kaitenReplyText('kawata', '2026-12-17', G.KAITEN.kawata.sessions[0], { miss: [], ng: [], need: 14 }), '✅ 11:30の開店報告OK', '川田ランチの返信');
+
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);

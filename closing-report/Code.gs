@@ -1163,7 +1163,7 @@ function updateShareMenu() {
 
 // ═══════════════════════════════════════════
 // 開店報告（開店時チェックの画面・LINEのBot）
-//   スタッフの画面：このウェブアプリのURL に ?page=kaiten&shop=shirokichi を付けたもの
+//   スタッフの画面：このウェブアプリのURL に ?page=kaiten&shop=shirokichi（川田は shop=kawata）を付けたもの
 //   チェック項目：このファイルの「開店チェック_店舗名」シート（石川さんだけ編集）
 //   LINEのキー：プロジェクトの設定 → スクリプト プロパティ に LINE_TOKEN（コードには書かない）
 // ═══════════════════════════════════════════
@@ -1176,6 +1176,14 @@ const KAITEN = {
     sessions: [
       { id: '11', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n① 開店時チェック｜11:00', deadline: '11:00' },
       { id: '17', head: '定時報告・売上／人件費管理（とんかつ四郎吉）\n④ 開店時チェック｜17:00', deadline: '17:00' },
+    ],
+  },
+  kawata: {
+    store: '鰻川田', name: '鰻 川田',
+    orderId: '', // 発注表はまだつないでいない（【昨日】に発注の行は出ない）
+    sessions: [
+      { id: '11', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ランチ）｜11:30', deadline: '11:30' },
+      { id: '17', head: '定時報告・売上／人件費管理（鰻 川田）\n開店時チェック（ディナー）｜17:00', deadline: '17:00' },
     ],
   },
 };
@@ -1416,6 +1424,7 @@ function ktGoal(code, iso) {
 
 /** 発注表の「臨時休み」で、業者名が「店」の日は休み */
 function ktClosed(code, iso) {
+  if (!KAITEN[code].orderId) return false;
   try {
     const t = ktTable(SpreadsheetApp.openById(KAITEN[code].orderId).getSheetByName('臨時休み'), '業者名');
     return !!t && t.rows.some((r) => String(r[0]).trim() === '店' && ktIso(r[1]) === iso);
@@ -1452,6 +1461,7 @@ function ktTeijiHours(cfg, iso, kubun) {
 /** 昨日の発注（発注アプリが発注表の「発注の状況」シートに書く記録） */
 function ktOrder(code, iso) {
   let t = null;
+  if (!KAITEN[code].orderId) return '';
   try { t = ktTable(SpreadsheetApp.openById(KAITEN[code].orderId).getSheetByName('発注の状況'), '日付'); } catch (e) { return ''; }
   const row = t ? t.rows.find((r) => ktIso(r[0]) === iso) : null;
   if (!row) return '発注 ⚠️ 記録なし\n　（発注アプリが開かれていません）';
@@ -1493,7 +1503,8 @@ function ktMark(code, iso, dl, txt) {
 
 
 /** 締切すぎに動く：問題がある店だけ、石川さんに1通 */
-function kaitenCheck11() { kaitenCheck('11'); ktCleanPhotos_(); }
+function kaitenCheck11() { kaitenCheck('11', '11:00'); ktCleanPhotos_(); }
+function kaitenCheck1130() { kaitenCheck('11', '11:30'); }
 /** 30日より前の写真フォルダをゴミ箱へ */
 function ktCleanPhotos_() {
   try {
@@ -1501,14 +1512,15 @@ function ktCleanPhotos_() {
     while (it.hasNext()) { const f = it.next(); if (/^\d{4}-\d{2}-\d{2}$/.test(f.getName()) && f.getName() < cut) f.setTrashed(true); }
   } catch (e) { console.error('古い写真の整理に失敗：' + e); }
 }
-function kaitenCheck17() { kaitenCheck('17'); }
-function kaitenCheck(sid) {
+function kaitenCheck17() { kaitenCheck('17', '17:00'); }
+/** 締切の約20分後に動く。deadline を渡すと、その締切の店だけを見る（四郎吉11:00と川田11:30を分けるため） */
+function kaitenCheck(sid, deadline) {
   const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
   const iso = ktToday(), lines = [];
   let label = '';
   Object.keys(KAITEN).forEach((code) => {
     const K = KAITEN[code], S = ktSess(code, sid);
-    if (!S || ktClosed(code, iso)) return;
+    if (!S || (deadline && S.deadline !== deadline) || ktClosed(code, iso)) return;
     label = S.deadline;
     const r = ktGet(code, iso, sid), w = [];
     if (!r) w.push(`未提出（締切${S.deadline}）`);
@@ -1526,10 +1538,11 @@ function kaitenCheck(sid) {
 }
 
 
-/** 最初に1回だけ実行：締切のあとの確認（11時台・17時台の20分ごろ）を毎日動かす */
+/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ）を毎日動かす */
 function setupKaiten() {
   ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
+  ScriptApp.newTrigger('kaitenCheck1130').timeBased().atHour(11).nearMinute(50).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck17').timeBased().atHour(17).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   UrlFetchApp.fetch('https://api.line.me/v2/bot/info', { headers: { Authorization: 'Bearer ' + lineToken() }, muteHttpExceptions: true });
   console.log('写真の保存先：' + ktPhotoRoot_().getUrl());
@@ -1539,5 +1552,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { KAITEN, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }
