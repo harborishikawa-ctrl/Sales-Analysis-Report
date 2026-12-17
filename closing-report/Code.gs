@@ -780,10 +780,9 @@ function apiContext(store, pin, key) {
     const m = mergeRecordIntoInput(existingInput, existing, c.places || []);
     existingInput = m.input; editedInSheet = m.edited;
   }
-  // 閉店チェック・仕込みチェックは、その日の閉店報告のときだけ出す（過去の日をあとから入れるときは出さない）
-  const code = storeCode(store), needChecks = !!code && key === ktDay({ close: true });
+  const code = storeCode(store);
   return {
-    code, closeItems: needChecks && KAITEN[code].closing ? kaitenItems(code, '閉店') : [], prepItems: [], // 仕込みチェックは開店時チェックのページへ移した
+    code, closeItems: [], prepItems: [], // 締めの写真チェック・仕込みチェックは、開店時チェックのページへ移した
     cfg: c, budget: b.budget, laborBudget: b.laborBudget, monthBudget: c.monthBudget || b.monthBudget,
     opening, prevDate: prev ? prev.date : null, cumBefore: monthCumBefore(recs, key),
     missing: missingDays(recs, key), existing: !!existing, existingInput, editedInSheet,
@@ -1267,9 +1266,15 @@ function kaitenPage_(code, sid, dateOverride, close) {
   // 仕込みチェック：「仕込みチェック_店舗名」シートに項目がある店だけ、開店時チェックのページに切り替えで出す
   const prep = close ? [] : prepItems(K.store);
   if (prep.length) sessions.push({ id: PREP_SID, head: K.name + '\n仕込みチェック', deadline: '', prep: true, items: prep, day: dateOverride || ktDay({ close: true }) });
+  // 締めの写真チェックも、このページで切り替えて送る（閉店報告は数字だけ。ご飯のあとに写真を送れるように）
+  const cl = close ? [] : (K.closing || []).map((x) => ({ id: x.id, head: x.head, deadline: '', close: true, items: kaitenItems(code, x.id), day: dateOverride || ktDay(x) })).filter((x) => x.items.length);
+  sessions.push(...cl);
+  // 夜（20時〜朝5時）は、仕込みチェックを送る前は仕込み、送ったあとは締めの写真チェックから出す
   const now = ktNow(), night = now >= '20:00' || now < '05:00';
+  const prepSent = prep.length && ktGet(code, ktDay({ close: true }), PREP_SID);
+  const nightDef = prep.length && !prepSent ? PREP_SID : cl.length ? cl[0].id : prep.length ? PREP_SID : '';
   const def = close ? list[0].id : sessions.some((x) => x.id === sid) ? sid
-    : prep.length && night ? PREP_SID : now >= '14:00' && K.sessions.length > 1 ? K.sessions[1].id : K.sessions[0].id;
+    : night && nightDef ? nightDef : now >= '14:00' && K.sessions.length > 1 ? K.sessions[1].id : K.sessions[0].id;
   const t = HtmlService.createTemplateFromFile('kaiten');
   t.checksSrc = buildChecks.toString();
   t.payload = JSON.stringify({ code, shop: K.name, today: sessions.find((x) => x.id === def).day, sessions, sid: def }).replace(/</g, '\\u003c');

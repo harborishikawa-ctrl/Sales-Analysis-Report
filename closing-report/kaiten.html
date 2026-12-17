@@ -118,9 +118,9 @@ function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();pst={};tried=false;sen
   $("ttl").textContent=HEAD.split("\n").pop().split("｜")[0];
   $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline; $("dlw").style.display = S.deadline ? "" : "none";
   $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+(b.opt?0:(b.p||0)),0); $("pc").textContent = PC;
-  $("sw").innerHTML=D.sessions.filter(x=>x!==S).map(x=>`<a href="#" data-id="${esc(x.id)}">→ ${x.prep?"仕込みチェック":esc(x.deadline)+"の開店時チェック"}はこちら</a>`).join("");
+  $("sw").innerHTML=D.sessions.filter(x=>x!==S).map(x=>`<a href="#" data-id="${esc(x.id)}">→ ${x.prep?"仕込みチェック":x.close?"締めの写真チェック":esc(x.deadline)+"の開店時チェック"}はこちら</a>`).join("");
   ["pv","ph","res"].forEach(k=>$(k).classList.remove("show"));
-  $("send").style.display="block"; $("s1").style.display=$("s2").style.display="none";
+  $("send").style.display="block"; $("s1").style.display=$("s2").style.display="none"; msg("");
   render(); window.scrollTo(0,0);}
 $("sw").onclick=e=>{const a=e.target.closest("a"); if(!a)return; e.preventDefault();if(sent&&!confirm("送信したチェックは記録されています。ほかのチェックを開きますか？"))return;const o=D.sessions.find(x=>x.id===a.dataset.id);if(o)setS(o);};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));

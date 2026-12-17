@@ -19,6 +19,7 @@ const payload = { code: 'rinjin', shop: '駄目な隣人', today: '2026-12-17', 
   { id: '11', head: '定時報告・売上／人件費管理（駄目な隣人）\n開店時チェック（ランチ）｜11:00', deadline: '11:00', items: [{ n: '券売機', p: 1, h: '' }], day: '2026-12-17' },
   { id: '17', head: '定時報告・売上／人件費管理（駄目な隣人）\n開店時チェック（ディナー）｜17:00', deadline: '17:00', items: [{ n: 'トイレ', p: 1, h: '' }], day: '2026-12-17' },
   { id: '仕込み', head: '駄目な隣人\n仕込みチェック', deadline: '', prep: true, items: PREP, day: '2026-12-17' },
+  { id: '閉店', head: '駄目な隣人閉店\n締めの写真チェック', deadline: '', close: true, items: [{ n: 'ガスの元栓（4か所）', p: 4, h: '①ガスローレンジ2台 ②茹で麺機 ③ガス台 ④給湯器' }, { n: '食洗機', p: 1, h: '' }], day: '2026-12-17' },
 ] };
 const stub = `window.__calls=[]; window.google={script:{run:(function(){let ok=null;const api={
   apiPrepSubmit:(a)=>{window.__calls.push(a);return {ok:false,text:'⚠️ 仕込みチェック　確認1件\\n\\n・青ネギ\\n　→ △ 残り半分'};}};
@@ -35,7 +36,8 @@ const stub = `window.__calls=[]; window.google={script:{run:(function(){let ok=n
   await p.setContent(html);
   const ok = (c, m) => { if (!c) throw new Error('NG: ' + m); console.log('OK:', m); };
   ok((await p.textContent('#ttl')) === '仕込みチェック', '夜は最初から仕込みチェック');
-  ok((await p.$$('#sw a')).length === 2, 'ランチ・ディナーへの切り替えが出る');
+  ok((await p.$$('#sw a')).length === 3, 'ランチ・ディナー・締めの写真チェックへの切り替えが出る');
+  ok((await p.textContent('#sw')).includes('締めの写真チェックはこちら'), '締めの写真チェックのリンク');
   ok(!(await p.isVisible('#pgw')), '写真の枚数は出さない');
   await p.click('#send');
   ok((await p.textContent('#msg')).includes('名前を入れてください'), '名前がないと送れない');
@@ -55,6 +57,15 @@ const stub = `window.__calls=[]; window.google={script:{run:(function(){let ok=n
   ok(pv.includes('駄目な隣人\n仕込みチェック\n12/17（木）　担当：テスト') && pv.includes('・青ネギ△ 残り半分'), 'LINEの文');
   ok(!(await p.isVisible('#s2')), '写真のボタンは出ない');
   if (process.argv[3]) await p.screenshot({ path: process.argv[3], fullPage: true });
+  {
+    p.once('dialog', (d) => d.accept());
+    await p.click('#sw a:has-text("締めの写真チェック")');
+    ok((await p.textContent('#ttl')) === '締めの写真チェック', '締めの写真チェックに切り替えられる');
+    ok((await p.textContent('#pc')) === '5' && !(await p.isVisible('#dlw')), '写真5枚・締切なし');
+    ok((await p.textContent('#msg')) === '' && (await p.isVisible('#send')), '切り替えたら前の回のメッセージを消して、送信ボタンを出す');
+    if (process.argv[4]) await p.screenshot({ path: process.argv[4], fullPage: true });
+    await p.click('#sw a:has-text("仕込みチェック")');
+  }
   page2: {
     p.once('dialog', (d) => d.accept());
     await p.click('#sw a >> nth=0');
