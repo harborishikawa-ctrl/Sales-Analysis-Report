@@ -582,6 +582,8 @@ function onOpen() {
     .addItem('現金の計算をやり直す', 'recomputeAllMenu')
     .addSeparator()
     .addItem('社長共有用の現金管理表を作る・更新する', 'updateShareMenu')
+    .addSeparator()
+    .addItem('最新版にする（プログラムの更新）', 'updateCode')
     .addToUi();
 }
 
@@ -1763,6 +1765,60 @@ function updateShares() {
 
 
 /** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ）と、閉店チェックの確認（次の日の朝6:20ごろ）を毎日動かす */
+// ── 最新版にする（コピペなしで更新） ─────────────
+//   GitHubに置いてある最新のファイルを読み込んで、このプロジェクトの中身を入れ替え、今のURLのまま新しいバージョンでデプロイし直す。
+//   最初の1回だけ：script.google.com/home/usersettings で「Google Apps Script API」をオンにして、この関数を実行して許可する。
+const UPDATE_SRC = 'https://raw.githubusercontent.com/harborishikawa-ctrl/Sales-Analysis-Report/claude/weekly-report-tool/closing-report/';
+const UPDATE_FILES = [
+  { file: 'Code.gs', name: 'Code', type: 'SERVER_JS' }, { file: 'index.html', name: 'index', type: 'HTML' },
+  { file: 'kaiten.html', name: 'kaiten', type: 'HTML' }, { file: 'appsscript.json', name: 'appsscript', type: 'JSON' },
+];
+function updateCode() {
+  let msg;
+  try { msg = updateCode_(); } catch (e) { msg = '更新できませんでした。\n' + (e && e.message || e); console.error(msg); }
+  console.log(msg);
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { /* エディタから実行したときは「実行ログ」に出る */ }
+  return msg;
+}
+function updateCode_() {
+  const id = ScriptApp.getScriptId(), api = 'https://script.googleapis.com/v1/projects/' + id;
+  const call = (method, url, body) => {
+    const o = { method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
+    if (body) { o.contentType = 'application/json'; o.payload = JSON.stringify(body); }
+    const r = UrlFetchApp.fetch(url, o), c = r.getResponseCode(), t = r.getContentText();
+    if (c === 403 && /Apps Script API/i.test(t)) throw new Error('「Google Apps Script API」がオフです。script.google.com/home/usersettings でオンにしてから、もう一度実行してください。');
+    if (c !== 200) throw new Error(`${method} ${url.replace(api, '')} が失敗（${c}）：${t.slice(0, 300)}`);
+    return t ? JSON.parse(t) : {};
+  };
+  // 1. 最新のファイルを読む
+  const fresh = UPDATE_FILES.map((f) => {
+    const r = UrlFetchApp.fetch(UPDATE_SRC + encodeURIComponent(f.file) + '?t=' + Date.now(), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error(`${f.file} を読み込めませんでした（${r.getResponseCode()}）`);
+    return Object.assign({}, f, { source: r.getContentText() });
+  });
+  const code = fresh[0].source;
+  if (code.indexOf('function doGet') < 0 || code.indexOf('function updateCode') < 0) throw new Error('読み込んだ Code.gs が正しくないので、入れ替えをやめました。');
+  // 2. 今の中身と入れ替える（エディタで「コード.gs」の名前のままでも、そのファイルを入れ替える。ほかのファイルは残す）
+  const now = call('get', api + '/content').files || [];
+  const files = now.map((x) => ({ name: x.name, type: x.type, source: x.source }));
+  fresh.forEach((f) => {
+    let i = files.findIndex((x) => x.type === f.type && x.name === f.name);
+    if (i < 0 && f.type === 'SERVER_JS') i = files.findIndex((x) => x.type === 'SERVER_JS' && /function doGet/.test(x.source));
+    if (i < 0) files.push({ name: f.name, type: f.type, source: f.source }); else files[i].source = f.source;
+  });
+  const same = now.length === files.length && now.every((x, i) => x.source === files[i].source);
+  if (!same) call('put', api + '/content', { files });
+  // 3. 新しいバージョンを作って、今のウェブアプリのURLをそのバージョンに切り替える
+  const when = Utilities.formatDate(new Date(), tz(), 'yyyy/MM/dd HH:mm');
+  const ver = call('post', api + '/versions', { description: '最新版にする ' + when }).versionNumber;
+  const deps = (call('get', api + '/deployments').deployments || [])
+    .filter((d) => d.deploymentConfig && d.deploymentConfig.versionNumber && (d.entryPoints || []).some((e) => e.entryPointType === 'WEB_APP'));
+  if (!deps.length) throw new Error(`中身は入れ替えました（バージョン${ver}）が、ウェブアプリのデプロイが見つかりません。「デプロイを管理」から新バージョンでデプロイしてください。`);
+  deps.forEach((d) => call('put', api + '/deployments/' + d.deploymentId, { deploymentConfig: { scriptId: id, versionNumber: ver, manifestFileName: 'appsscript', description: d.deploymentConfig.description || '' } }));
+  return `最新版にしました（バージョン${ver}、${when}）。${same ? '\n（プログラムの中身は前と同じでした）' : ''}\nスタッフのURLはそのままです。`;
+}
+
+
 function setupKaiten() {
   ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('heitenCheck').timeBased().atHour(6).nearMinute(20).everyDays(1).inTimezone(tz()).create();
@@ -1779,5 +1835,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { KAITEN, ktTable, heitenCheck, apiPrepSubmit, prepCheck, kaitenPage_, PREP_SID, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { updateCode_, KAITEN, ktTable, heitenCheck, apiPrepSubmit, prepCheck, kaitenPage_, PREP_SID, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }

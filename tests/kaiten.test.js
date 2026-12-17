@@ -239,4 +239,41 @@ eq(page('rinjin', '閉店').sid, '閉店', 'URLで回を指定できる');
 sandbox.kaitenItems = (c, sid) => (sid === '閉店' ? [] : ITEMS);
 sandbox.ktNow = () => '22:00';
 eq(page('kawata').sessions.map((x) => x.id), ['11', '17'], '締めの項目がない店は出さない');
+
+// ── 最新版にする：GitHubの最新ファイルで中身を入れ替えて、今のURLのデプロイを新しいバージョンにする
+{
+  const reqs = [];
+  const NEW = { 'Code.gs': 'function doGet(){}\nfunction updateCode(){} // new', 'index.html': '<p>new index</p>', 'kaiten.html': '<p>new kaiten</p>', 'appsscript.json': '{"new":1}' };
+  let apiOff = false;
+  sandbox.ScriptApp = { getScriptId: () => 'SID', getOAuthToken: () => 'TOKEN' };
+  sandbox.Utilities = { formatDate: () => '2026/12/18 10:00' }; sandbox.Session = { getScriptTimeZone: () => 'Asia/Tokyo' };
+  sandbox.UrlFetchApp = { fetch: (url, o) => {
+    o = o || {}; const m = (o.method || 'get').toLowerCase(); reqs.push([m, url.replace(/\?t=\d+$/, ''), o.payload ? JSON.parse(o.payload) : null, (o.headers || {}).Authorization]);
+    const res = (c, t) => ({ getResponseCode: () => c, getContentText: () => t });
+    if (url.indexOf('raw.githubusercontent.com') >= 0) return res(200, NEW[decodeURIComponent(url.split('/').pop().split('?')[0])]);
+    if (apiOff) return res(403, '{"error":{"message":"User has not enabled the Apps Script API."}}');
+    const p = url.replace('https://script.googleapis.com/v1/projects/SID', '');
+    if (m === 'get' && p === '/content') return res(200, JSON.stringify({ files: [
+      { name: 'コード', type: 'SERVER_JS', source: 'function doGet(){} // old' }, { name: 'index', type: 'HTML', source: 'old' }, { name: 'appsscript', type: 'JSON', source: '{}' }, { name: 'メモ', type: 'SERVER_JS', source: '// keep' }] }));
+    if (m === 'put' && p === '/content') return res(200, '{}');
+    if (m === 'post' && p === '/versions') return res(200, '{"versionNumber":42}');
+    if (m === 'get' && p === '/deployments') return res(200, JSON.stringify({ deployments: [
+      { deploymentId: 'HEAD', deploymentConfig: { scriptId: 'SID' }, entryPoints: [{ entryPointType: 'WEB_APP' }] },
+      { deploymentId: 'AKfyc', deploymentConfig: { scriptId: 'SID', versionNumber: 41, description: '閉店報告' }, entryPoints: [{ entryPointType: 'WEB_APP' }] }] }));
+    if (m === 'put' && p === '/deployments/AKfyc') return res(200, '{}');
+    return res(404, 'not found ' + m + ' ' + p);
+  } };
+  const msgU = G.updateCode_();
+  has(msgU, '最新版にしました（バージョン42', '完了のメッセージ');
+  const put = reqs.find((r) => r[0] === 'put' && /\/content$/.test(r[1]))[2].files;
+  eq(put.map((x) => [x.name, x.source]), [['コード', NEW['Code.gs']], ['index', NEW['index.html']], ['appsscript', NEW['appsscript.json']], ['メモ', '// keep'], ['kaiten', NEW['kaiten.html']]],
+    '「コード.gs」の名前のまま入れ替え、ないファイルは足し、ほかのファイルは残す');
+  eq(reqs.filter((r) => /deployments\//.test(r[1])).map((r) => [r[1].split('/').pop(), r[2].deploymentConfig.versionNumber, r[2].deploymentConfig.description]), [['AKfyc', 42, '閉店報告']], '今のURLのデプロイだけ新しいバージョンにする（HEADは触らない）');
+  eq(reqs.filter((r) => r[1].indexOf('script.googleapis.com') >= 0).every((r) => r[3] === 'Bearer TOKEN'), true, 'Googleのログイン権限で呼ぶ（キーを書かない）');
+  NEW['Code.gs'] = '<html>404</html>'; reqs.length = 0;
+  assert.throws(() => G.updateCode_(), /正しくないので、入れ替えをやめました/); pass++;
+  eq(reqs.some((r) => r[0] === 'put'), false, '読み込んだファイルがおかしいときは何も変えない');
+  NEW['Code.gs'] = 'function doGet(){}\nfunction updateCode(){}'; apiOff = true;
+  assert.throws(() => G.updateCode_(), /Google Apps Script API」がオフ/); pass++;
+}
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);
