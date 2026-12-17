@@ -1249,11 +1249,13 @@ function kaitenItems(code, sid) {
   const S = ktSess(code, sid), close = !!(S && S.close);
   const t = ktTable(ss().getSheetByName((close ? HT_ITEMS : KT_ITEMS) + KAITEN[code].store), '項目');
   if (!t) return [];
-  const c = { n: t.col('項目'), p: t.col('写真の枚数'), h: t.col('撮るもの'), use: t.col('使う'), tm: t.col('時間') };
+  // 「17時の順番」のような列があれば、その回はその列に番号がある項目だけを、番号の順に出す
+  const c = { n: t.col('項目'), p: t.col('写真の枚数'), h: t.col('撮るもの'), use: t.col('使う'), tm: t.col('時間'), o: close ? -1 : t.col(sid + '時の順番') };
   const g = (r, i) => (i < 0 ? '' : r[i]);
-  return t.rows.map((r) => ({ n: String(g(r, c.n) || '').trim(), p: Number(g(r, c.p)) || 0, h: String(g(r, c.h) || ''), use: String(g(r, c.use) || ''), tm: String(g(r, c.tm) || '').replace(/\s/g, '') }))
-    .filter((x) => x.n && !/いいえ|×|✕|使わない/.test(x.use) && (close || !x.tm || x.tm.indexOf(sid) >= 0))
-    .map((x) => (/あれば/.test(x.n) ? { n: x.n, p: x.p, h: x.h, opt: true } : { n: x.n, p: x.p, h: x.h }));
+  let list = t.rows.map((r) => ({ n: String(g(r, c.n) || '').trim(), p: Number(g(r, c.p)) || 0, h: String(g(r, c.h) || ''), use: String(g(r, c.use) || ''), tm: String(g(r, c.tm) || '').replace(/\s/g, ''), o: Number(g(r, c.o)) || 0 }))
+    .filter((x) => x.n && !/いいえ|×|✕|使わない/.test(x.use) && (close || !x.tm || x.tm.indexOf(sid) >= 0));
+  if (list.some((x) => x.o > 0)) list = list.filter((x) => x.o > 0).sort((a, b) => a.o - b.o);
+  return list.map((x) => (/あれば/.test(x.n) ? { n: x.n, p: x.p, h: x.h, opt: true } : { n: x.n, p: x.p, h: x.h }));
 }
 
 
@@ -1718,5 +1720,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { KAITEN, heitenCheck, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { KAITEN, ktTable, heitenCheck, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }
