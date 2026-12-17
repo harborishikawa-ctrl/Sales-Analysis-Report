@@ -251,7 +251,7 @@ eq(page('kawata').sessions.map((x) => x.id), ['11', '17'], '締めの項目が�
     o = o || {}; const m = (o.method || 'get').toLowerCase(); reqs.push([m, url.replace(/\?t=\d+$/, ''), o.payload ? JSON.parse(o.payload) : null, (o.headers || {}).Authorization]);
     const res = (c, t) => ({ getResponseCode: () => c, getContentText: () => t });
     if (url.indexOf('raw.githubusercontent.com') >= 0) return res(200, NEW[decodeURIComponent(url.split('/').pop().split('?')[0])]);
-    if (apiOff) return res(403, '{"error":{"message":"User has not enabled the Apps Script API."}}');
+    if (apiOff) return res(403, '{"error":{"message":"User has not enabled the Apps Script API. Enable it by visiting https://script.google.com/home/usersettings then retry."}}');
     const p = url.replace('https://script.googleapis.com/v1/projects/SID', '');
     if (m === 'get' && p === '/content') return res(200, JSON.stringify({ files: [
       { name: 'コード', type: 'SERVER_JS', source: 'function doGet(){} // old' }, { name: 'index', type: 'HTML', source: 'old' }, { name: 'appsscript', type: 'JSON', source: '{}' }, { name: 'メモ', type: 'SERVER_JS', source: '// keep' }] }));

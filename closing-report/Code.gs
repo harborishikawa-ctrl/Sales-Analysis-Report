@@ -1786,7 +1786,7 @@ function updateCode_() {
     const o = { method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
     if (body) { o.contentType = 'application/json'; o.payload = JSON.stringify(body); }
     const r = UrlFetchApp.fetch(url, o), c = r.getResponseCode(), t = r.getContentText();
-    if (c === 403 && /Apps Script API/i.test(t)) throw new Error('「Google Apps Script API」がオフです。script.google.com/home/usersettings でオンにしてから、もう一度実行してください。');
+    if (c === 403 && /usersettings/i.test(t)) throw new Error('「Google Apps Script API」がオフです。script.google.com/home/usersettings でオンにしてから、もう一度実行してください。');
     if (c !== 200) throw new Error(`${method} ${url.replace(api, '')} が失敗（${c}）：${t.slice(0, 300)}`);
     return t ? JSON.parse(t) : {};
   };
