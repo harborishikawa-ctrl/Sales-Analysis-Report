@@ -315,7 +315,7 @@ function phSync(n) { chkState('close', n).ph = (PH[n] || []).filter((p) => p.id)
 function triHtml(s) { return `<span class="tri">${[['o', '⭕'], ['t', '△'], ['x', '✕']].map(([v, m]) => `<button type="button" data-s="${v}" aria-pressed="${s === v}" aria-label="${m}">${m}</button>`).join('')}</span>`; }
 function noteHtml(x, isClose) {
   if (!x.s || x.s === 'o') return '';
-  const ph = x.s === 't' ? '残っていること（例：シンクの拭き上げだけ残り）' : isClose ? '理由と、いつどうするか' : '理由（例：在庫切れ）';
+  const ph = x.s === 't' ? (isClose ? '残っていること（例：シンクの拭き上げだけ残り）' : '残りの量・残っていること（例：残り半分）') : isClose ? '理由と、いつどうするか' : '理由（例：在庫切れ）';
   return `<input class="txt" data-note="1" value="${esc(x.r || '')}" placeholder="${ph}">`;
 }
 let tried = false;
