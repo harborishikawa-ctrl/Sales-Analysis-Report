@@ -143,6 +143,7 @@ sandbox.ktNow = () => '00:15';
 eq(G.ktDay(SC), '2026-12-16', '0時すぎの送信は前の日の分');
 eq(G.ktDay(G.KAITEN.kawata.sessions[0]), '2026-12-17', '開店チェックは日付をずらさない');
 // 12/17の朝：12/16の分を確認
+sandbox.prepItems = () => []; // 仕込みチェックの確認はあとでまとめて見る
 const days = [];
 sandbox.ktGet = (c, d) => { days.push(d); return c === 'shirokichi' ? { t: '00:10', ng: [], miss: [], pm: [], via: 'page' } : null; };
 sandbox.heitenCheck();
@@ -179,4 +180,34 @@ eq(G.storeCode('四郎吉'), 'shirokichi', '店舗名からコード');
 const fnSrc = G.buildChecks.toString();
 hasNot(fnSrc, 'kt', '画面に渡す関数が外の関数を使っていない');
 
+
+// ── 仕込みチェック（開店時チェックのページで送る）
+const PI = [{ g: '毎日', n: '米の浸水', q: '', h: '' }, { g: '在庫', n: '青ネギ', q: '', h: '' }, { g: '在庫', n: 'ニラ', q: '', h: '' }];
+sandbox.prepItems = (st) => (st === '駄目な隣人' ? PI : []);
+const psaved = {}, plogs = [];
+sandbox.ktGet = (c, d, sid) => psaved[c + d + sid] || null;
+sandbox.ktSet = (c, d, sid, r) => { psaved[c + d + sid] = r; };
+sandbox.ktLog = (c, d, S, r) => plogs.push([d, G.KAITEN[c].store, S.prep, r.staff]);
+sandbox.ktNow = () => '23:40';
+assert.throws(() => G.apiPrepSubmit({ code: 'rinjin', staff: '', prep: {} }), /名前/); pass++;
+assert.throws(() => G.apiPrepSubmit({ code: 'rinjin', staff: 'A', prep: { '毎日｜米の浸水': { s: 'o' } } }), /まだ押していない項目が2件/); pass++;
+assert.throws(() => G.apiPrepSubmit({ code: 'rinjin', staff: 'A', prep: { '毎日｜米の浸水': { s: 'o' }, '在庫｜青ネギ': { s: 't' }, '在庫｜ニラ': { s: 'o' } } }), /残っていること・理由/); pass++;
+const pr1 = G.apiPrepSubmit({ code: 'rinjin', staff: 'テスト', prep: { '毎日｜米の浸水': { s: 'o' }, '在庫｜青ネギ': { s: 't', r: '残り半分' }, '在庫｜ニラ': { s: 'x', r: 'なし' } } });
+eq(pr1.iso, '2026-12-17', '夜の仕込みチェックはその日の分');
+eq(pr1.text, '⚠️ 仕込みチェック　確認2件\n\n・青ネギ\n　→ △ 残り半分\n・ニラ\n　→ ✕ なし', '仕込みチェックの画面の文');
+eq(plogs[0], ['2026-12-17', '駄目な隣人', true, 'テスト'], '記録に担当者');
+sandbox.ktNow = () => '00:20';
+const pr2 = G.apiPrepSubmit({ code: 'rinjin', staff: 'テスト', prep: { '毎日｜米の浸水': { s: 'o' }, '在庫｜青ネギ': { s: 'o' }, '在庫｜ニラ': { s: 'o' } } });
+eq([pr2.iso, pr2.text], ['2026-12-16', '✅ 仕込みチェックOK'], '0時すぎは前の日の分');
+const pr3 = G.apiPrepSubmit({ code: 'rinjin', staff: 'テスト', prep: { '毎日｜米の浸水': { s: 'o' }, '在庫｜青ネギ': { s: 'o' }, '在庫｜ニラ': { s: 'o' } } });
+eq(pr3.text, '✅ 仕込みチェックOK（送り直し）', '送り直し');
+// 次の日の朝の確認：12/17の分（△・✕あり）
+pushed.length = 0;
+sandbox.ktToday = () => '2026-12-18'; sandbox.ktMark = () => {};
+sandbox.prepCheck();
+eq(pushed, ['【仕込みチェック 12/17の確認】\n✕ 駄目な隣人\n・青ネギ：△ 残り半分\n・ニラ：✕ なし'], '△・✕を朝に知らせる（項目がない店は見ない）');
+pushed.length = 0; sandbox.ktToday = () => '2026-12-20'; sandbox.prepCheck();
+eq(pushed, ['【仕込みチェック 12/19の確認】\n✕ 駄目な隣人\n・未提出'], '未提出');
+pushed.length = 0; sandbox.ktToday = () => '2026-12-17'; sandbox.prepCheck();
+eq(pushed, [], '問題がなければ送らない');
 console.log(`開店報告Botのテスト：${pass}件 すべてOK`);

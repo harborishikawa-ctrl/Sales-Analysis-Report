@@ -56,6 +56,23 @@
   .preview.show{display:block}
   .ph{margin:0 16px;font-size:13px;color:#1f2328;display:none;background:#fff8c5;border:1px solid #eac54f;border-radius:8px;padding:10px}
   .ph.show{display:block}
+  /* 仕込みチェック */
+  .grp{padding:14px 16px 4px;font-size:13px;font-weight:700;color:#57606a;background:#f6f8fa;border-bottom:1px solid #eef0f2}
+  .prow{display:flex;align-items:center;gap:10px;padding:10px 16px}
+  .pn{flex:1;font-size:15px;line-height:1.4}
+  .pn small{display:block;font-size:12px;color:#57606a;margin-top:2px}
+  .tri{display:flex;gap:6px;flex:none}
+  .tri button{width:46px;padding:10px 0;font-size:17px;background:#f6f8fa;color:#1f2328;border:1px solid #d0d7de;border-radius:8px;font-weight:400}
+  .tri button[aria-pressed="true"][data-s="o"]{background:#dafbe1;border:2px solid #1a7f37}
+  .tri button[aria-pressed="true"][data-s="t"]{background:#fff1d6;border:2px solid #bf8700}
+  .tri button[aria-pressed="true"][data-s="x"]{background:#ffebe9;border:2px solid #cf222e}
+  li.pmiss .pn{color:#cf222e}
+  .pnote{padding:0 16px 12px}
+  .pnote input,.staff input{width:100%;padding:9px;border:1px solid #d0d7de;border-radius:6px;font-size:14px}
+  li.pneed .pnote input,.staff.need input{border-color:#cf222e;background:#fff5f5}
+  .staff{padding:10px 16px;border-bottom:1px solid #eef0f2;font-size:13px}
+  .staff label{display:block;margin-bottom:4px;color:#57606a}
+  #sw a{display:block;margin-top:6px;color:#0969da}
 </style>
 </head>
 <body>
@@ -64,8 +81,8 @@
     <div class="t" id="ttl">開店時チェック</div>
     <div class="s"><span id="shop"></span>｜<span id="d"></span><span id="dlw">｜締切 <span id="dl"></span></span></div>
   </header>
-  <div class="bar"><span>チェック <b id="cnt">0</b> / <span id="tot"></span></span><span>写真 <b id="pg">0</b> / <b id="pc"></b> 枚</span></div>
-  <div class="note">□をタップでチェック。項目名をタップすると撮るものが出ます。<br><b>写真は、各項目の「📷」を押して撮ってください（アルバムから選んでもOK）。</b>同じ写真をLINEにも送ります。<a href="#" id="sw" style="display:block;margin-top:6px;color:#0969da"></a></div>
+  <div class="bar"><span>チェック <b id="cnt">0</b> / <span id="tot"></span></span><span id="pgw">写真 <b id="pg">0</b> / <b id="pc"></b> 枚</span></div>
+  <div class="note" id="note"><span id="kn">□をタップでチェック。項目名をタップすると撮るものが出ます。<br><b>写真は、各項目の「📷」を押して撮ってください（アルバムから選んでもOK）。</b>同じ写真をLINEにも送ります。</span><span id="pn" style="display:none">全部の項目で ⭕／△／✕ を押してください。<b>△と✕は、残りの量・理由を書きます。</b>写真はいりません。</span><span id="sw"></span></div>
   <ul id="list"></ul>
   <div class="result" id="res"></div>
   <div class="ph" id="ph"></div>
@@ -82,30 +99,34 @@
 <input type="file" id="file" accept="image/*" multiple style="display:none">
 <script>
 const D = <?!= payload ?>;
+const buildChecks = <?!= checksSrc ?>;
 let S = D.sessions.find(x=>x.id===D.sid)||D.sessions[0];
 let ITEMS = S.items, HEAD = S.head;
 let st = [];
 let tried = false, sent = false;
 const $ = id=>document.getElementById(id);
-const td = new Date(D.today+"T00:00:00");
-const DAY = (td.getMonth()+1)+"/"+td.getDate()+"（"+"日月火水木金土"[td.getDay()]+"）";
+const dayLabel = iso=>{const td=new Date(iso+"T00:00:00"); return (td.getMonth()+1)+"/"+td.getDate()+"（"+"日月火水木金土"[td.getDay()]+"）";};
+let DAY = dayLabel(D.today);
+let pst = {}, staff = "";   // 仕込みチェック：{'区分｜項目':{s,r}}
+const pk = it=>it.g+"｜"+it.n;
 let PC = 0;
 const run = (fn, arg)=>new Promise((ok, ng)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[fn](arg));
 const blank = ()=>ITEMS.map(()=>({on:false, r:"", ph:[]}));  // ph：{blob, url, id, up, err}
 
-function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();tried=false;sent=false;
+function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();pst={};tried=false;sent=false;DAY=dayLabel(S.day||D.today);
+  $("kn").style.display=S.prep?"none":""; $("pn").style.display=S.prep?"":"none"; $("pgw").style.display=S.prep?"none":"";
   $("ttl").textContent=HEAD.split("\n").pop().split("｜")[0];
   $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline; $("dlw").style.display = S.deadline ? "" : "none";
-  $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+(b.opt?0:b.p),0); $("pc").textContent = PC;
-  const o=D.sessions.find(x=>x!==S); $("sw").style.display=o?"block":"none";
-  if(o) $("sw").textContent=`→ ${o.deadline}の開店時チェックはこちら`;
+  $("tot").textContent = ITEMS.length; PC = ITEMS.reduce((a,b)=>a+(b.opt?0:(b.p||0)),0); $("pc").textContent = PC;
+  $("sw").innerHTML=D.sessions.filter(x=>x!==S).map(x=>`<a href="#" data-id="${esc(x.id)}">→ ${x.prep?"仕込みチェック":esc(x.deadline)+"の開店時チェック"}はこちら</a>`).join("");
   ["pv","ph","res"].forEach(k=>$(k).classList.remove("show"));
   $("send").style.display="block"; $("s1").style.display=$("s2").style.display="none";
   render(); window.scrollTo(0,0);}
-$("sw").onclick=e=>{e.preventDefault();if(sent&&!confirm("送信したチェックは記録されています。もう一方の回を開きますか？"))return;const o=D.sessions.find(x=>x!==S);if(o)setS(o);};
+$("sw").onclick=e=>{const a=e.target.closest("a"); if(!a)return; e.preventDefault();if(sent&&!confirm("送信したチェックは記録されています。ほかのチェックを開きますか？"))return;const o=D.sessions.find(x=>x.id===a.dataset.id);if(o)setS(o);};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 function render(){
+  if(S.prep) return renderPrep();
   const ul=$("list"); ul.innerHTML="";
   if(!ITEMS.length){ul.innerHTML='<li><div class="row">チェック項目が登録されていません。店長に連絡してください。</div></li>';return;}
   ITEMS.forEach((it,i)=>{
@@ -140,6 +161,28 @@ function render(){
   });
   upd();
 }
+function renderPrep(){
+  const ul=$("list"); let g0=null, h=`<li class="staff${tried&&!staff.trim()?" need":""}"><label>仕込みチェックをした人の名前</label><input id="staff" value="${esc(staff)}" placeholder="名前"></li>`;
+  ITEMS.forEach((it,i)=>{
+    const x=pst[pk(it)]||{};
+    if(it.g!==g0){ if(it.g) h+=`<li class="grp">${esc(it.g)}</li>`; g0=it.g; }
+    const cls=(tried&&!x.s?" pmiss":"")+(tried&&x.s&&x.s!=="o"&&!String(x.r||"").trim()?" pneed":"");
+    h+=`<li class="${cls}" data-i="${i}"><div class="prow"><div class="pn">${esc(it.n)}${it.q?"（"+esc(it.q)+"）":""}${it.h?`<small>${esc(it.h)}</small>`:""}</div>
+      <span class="tri">${[["o","⭕"],["t","△"],["x","✕"]].map(([v,m])=>`<button type="button" data-s="${v}" aria-pressed="${x.s===v}" aria-label="${m}">${m}</button>`).join("")}</span></div>
+      ${x.s&&x.s!=="o"?`<div class="pnote"><input data-note="1" value="${esc(x.r||"")}" placeholder="${x.s==="t"?"残りの量・残っていること（例：残り半分）":"理由（例：在庫切れ、明日朝に仕込み）"}"></div>`:""}</li>`;
+  });
+  ul.innerHTML=h;
+  $("staff").oninput=e=>{staff=e.target.value; upd();};
+  ul.querySelectorAll(".tri button").forEach(b=>b.onclick=()=>{
+    if(lockIfSent())return;
+    const it=ITEMS[+b.closest("li").dataset.i], x=pst[pk(it)]=pst[pk(it)]||{};
+    x.s=b.dataset.s; render();
+    if(x.s!=="o"){ const inp=ul.querySelector(`li[data-i="${ITEMS.indexOf(it)}"] input[data-note]`); if(inp) inp.focus(); }
+  });
+  ul.querySelectorAll("input[data-note]").forEach(inp=>inp.oninput=e=>{const it=ITEMS[+inp.closest("li").dataset.i]; pst[pk(it)].r=e.target.value.replace(/\n/g," "); upd();});
+  upd();
+}
+function prepErrors(){ const e=buildChecks([], ITEMS, {prep:pst}).errors.slice(); if(!staff.trim()) e.unshift("名前を入れてください。"); return e; }
 function lockIfSent(){ if(!sent) return false; msg("送信したあとは変更できません。直すときは、ページを開き直して送り直してください。"); return true; }
 function msg(t, ok){ $("msg").style.color = ok ? "#1a7f37" : "#cf222e"; $("msg").textContent = t || ""; }
 
@@ -173,6 +216,7 @@ function upload(i,p){
 }
 
 function text(){
+  if(S.prep) return HEAD+"\n"+DAY+"　担当："+staff.trim()+"\n\n"+buildChecks([], ITEMS, {prep:pst}).text.replace(/^【仕込みチェック】\n/,"");
   let t=HEAD+"\n"+DAY, n=0;
   ITEMS.forEach((it,i)=>{
     const c=st[i].ph.length; n+=c;
@@ -183,6 +227,7 @@ function text(){
   return t;
 }
 function upd(){
+  if(S.prep){ $("cnt").textContent=ITEMS.filter(it=>(pst[pk(it)]||{}).s).length; if(tried&&!sent) msg(prepErrors().join(" ")); return; }
   $("cnt").textContent=st.filter(s=>s.on).length;
   $("pg").textContent=st.reduce((a,s)=>a+s.ph.length,0);
   if(!tried||sent) return;
@@ -194,6 +239,7 @@ function upd(){
 // ── 送信：チェックを記録 → 画面に結果 → LINEへ（報告文 → 写真）
 $("send").onclick=async()=>{
   if(!ITEMS.length) return;
+  if(S.prep) return sendPrep();
   tried=true; render();
   if(st.some(s=>!s.on && !s.r.trim())) return;
   if(ITEMS.some((it,i)=>st[i].on && st[i].ph.length<it.p && !it.opt)) return;
@@ -213,6 +259,21 @@ $("send").onclick=async()=>{
   }catch(e){ msg("送信できませんでした。電波のよいところで、もう一度押してください。（"+(e&&e.message||e)+"）"); }
   finally{ b.disabled=false; b.textContent="チェックを送信"; }
 };
+async function sendPrep(){
+  tried=true; render();
+  if(prepErrors().length) return;
+  const b=$("send"); b.disabled=true; b.textContent="送信中…";
+  try{
+    const r=await run("apiPrepSubmit",{code:D.code, staff:staff.trim(), prep:pst});
+    sent=true; render();
+    const res=$("res"); res.textContent=r.text; res.className="result show"+(r.ok?"":" warn");
+    $("pv").textContent="【LINEに送られる文章】\n\n"+text(); $("pv").classList.add("show");
+    b.style.display="none"; $("s1").style.display="block"; $("s2").style.display="none";
+    msg("記録しました。続けて ① で、いつものグループに送ってください。", true);
+    res.scrollIntoView({behavior:"smooth", block:"start"});
+  }catch(e){ msg("送信できませんでした。"+(e&&e.message||e)); }
+  finally{ b.disabled=false; b.textContent="チェックを送信"; }
+}
 $("s1").onclick=()=>{ const a=$("lk"); a.href="https://line.me/R/share?text="+encodeURIComponent(text()); a.click(); $("s1").classList.add("done"); $("s1").textContent="① 報告文を送りました（もう一度送る）"; };
 $("s2").onclick=async()=>{
   const files=[]; let no=0;
