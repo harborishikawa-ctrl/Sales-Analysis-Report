@@ -138,7 +138,7 @@ function computeReport(cfg, input, ctx) {
   const net = posNet + outsideNet;
   const grossInput = num(input.sales) + (taxIn ? outsideGross : outsideNet); // 記録の「総売上」は店舗の入力の基準のまま
   const lunchNet = taxIn ? num(input.lunchSales) / 1.1 : num(input.lunchSales);
-  const dinnerNet = net - lunchNet;
+  const dinnerNet = Math.round(net) - Math.round(lunchNet); // 別々に四捨五入すると合計が1円ずれるため、売上（税抜）から引く
   const lc = num(input.lunchCust), dc = num(input.dinnerCust), cust = lc + dc;
   const rep = num(input.rep), newc = num(input.newc), unknown = cust - rep - newc;
   const budget = num(ctx.budget), laborBudget = num(ctx.laborBudget);

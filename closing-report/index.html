@@ -146,7 +146,7 @@ const computeReport = <?!= computeSrc ?>;
 const computeTeiji = <?!= teijiSrc ?>;
 const buildChecks = <?!= checksSrc ?>;
 let mode = 'close', tctx = null, tinput = null;
-let STORES = [], store = null, ctx = null, input = null, busy = false, bigOk = false, otherOk = false, holOk = false, restored = null;
+let STORES = [], store = null, ctx = null, input = null, busy = false, bigOk = false, otherOk = false, holOk = false, laborOkVal = null, restored = null;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const yen = (n) => Math.round(n).toLocaleString('ja-JP');
@@ -541,6 +541,17 @@ function tsubmit() {
     $('terrs').innerHTML = `<div class="msg bad">今日は平日（${wd}曜日）ですが、「土日祝」にチェックが入っています。<br>祝日でなければ、上のチェックを外してから送信してください。
       <button class="btn" id="holok" type="button" style="margin-top:8px">今日は祝日。このまま送信する</button></div>`;
     $('holok').addEventListener('click', () => { holOk = true; tsubmit(); });
+    $('terrs').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  // 人件費の桁まちがい防止：前の回の2倍を超える、または売上を超えるときは確認してから送る
+  const lab = Number(tinput.labor) || 0, sal = Number(tinput.sales) || 0;
+  const prevT = Object.keys(tctx.prevLabor || {}).map(Number).filter((t) => t < Number(tinput.time)).sort((a, b) => b - a)[0];
+  const prevLab = prevT != null ? Number(tctx.prevLabor[prevT]) || 0 : 0;
+  if (lab > 0 && laborOkVal !== lab && ((prevLab > 0 && lab > prevLab * 2) || (sal > 0 && lab > sal))) {
+    $('terrs').innerHTML = `<div class="msg bad">人件費が「${yen(lab)}円」になっています。${prevLab > 0 ? `（${prevT}時は${yen(prevLab)}円）` : ''}<br>0の数など、桁がまちがっていないか確認してください。
+      <button class="btn" id="labok" type="button" style="margin-top:8px">${yen(lab)}円で合っている。このまま送信する</button></div>`;
+    $('labok').addEventListener('click', () => { laborOkVal = lab; tsubmit(); });
     $('terrs').scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
