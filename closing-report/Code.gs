@@ -190,6 +190,8 @@ function computeReport(cfg, input, ctx) {
   const grossBeforeRefund = refund > 0 && Math.abs(payDiff + refund) < 1;
   if (grossBeforeRefund) errors.push(`売上が、売上内訳の合計より${yen(refund)}円（払戻と同じ金額）多くなっています。SalesViewの「販売金額」（払戻の前）を入れていませんか？「税込対象売上」（払戻を引いた後）を入れてください。`);
   else if (!payOk) warnings.push(`売上内訳の合計（レジ分 ${yen(inPos)}円）が、売上（税込 ${yen(posGross)}円）と${signed(payDiff)}円ずれています。入力を確認してください。`);
+  // 税抜で入れる店舗：売上に税込の金額（売上内訳の合計と同じ）を入れたとき（12/14 川田）
+  if (!taxIn && inPos > 0 && Math.abs(inPos - num(input.sales)) <= Math.max(50, inPos * 0.005)) errors.push(`純売上（税抜）に、税込の金額（売上内訳の合計 ${yen(inPos)}円と同じ）が入っているようです。税抜の売上を入れてください。`);
   if (budget <= 0) warnings.push('この日の予算が「予算」シートにありません。');
 
 
@@ -244,6 +246,9 @@ function computeReport(cfg, input, ctx) {
   const groupLines = (cfg.itemGroups || []).map((g) => `${g.name} ${g.parts.reduce((s, p) => s + num((input.items || {})[p]), 0)}${cfg.itemUnit || '個'}`);
   if ((cfg.items || []).length || groupLines.length) block(['■注力商品'].concat((cfg.items || []).map((it) => `${it} ${num((input.items || {})[it])}${cfg.itemUnit || '個'}`), groupLines));
   if ((cfg.counts || []).length) block(['■その他'].concat(cfg.counts.map((x) => `${x.name} ${num((input.counts || {})[x.name])}${x.unit}`)));
+  // 営業分析表は「税込・デリバリー抜き」で入れるので、写すだけで合う数字を出す（12/19 隣人）
+  if (taxIn && cfg.analysisUrl) block(['■営業分析表に入れる数字（税込）', `ランチ ${yen(num(input.lunchSales))}円`,
+    `ディナー ${yen(num(input.sales) - num(input.lunchSales) - inPosDeliv)}円`, `テイクアウト ${yen(outsideGross + inPosDeliv)}円`]);
   if (cfg.analysisUrl) block([`営業分析表：${cfg.analysisUrl}`]);
 
 
