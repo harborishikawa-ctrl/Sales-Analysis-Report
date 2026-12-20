@@ -150,7 +150,7 @@ function posLi(){
       S.pos.names.filter(n=>used.indexOf(n)<0).forEach(n=>{h+=`<button type="button" class="chip${n===x.name?" on":""}" data-name="${esc(n)}">${esc(n)}</button>`;});
       h+=`<button type="button" class="chip chg" data-free="1">＋手で入力</button>`;
     }
-    h+=`</div><div class="pl">担当（いくつでも）</div><div class="chips">`+S.pos.roles.map(r=>`<button type="button" class="chip r${r==="責任者"?" boss":""}${x.roles.indexOf(r)>=0?" on":""}" data-role="${esc(r)}">${esc(r)}</button>`).join("")+`</div></div>`;
+    h+=`</div><div class="pl">担当（人数が少ないときは複数選択）</div><div class="chips">`+S.pos.roles.map(r=>`<button type="button" class="chip r${r==="責任者"?" boss":""}${x.roles.indexOf(r)>=0?" on":""}" data-role="${esc(r)}">${esc(r)}</button>`).join("")+`</div></div>`;
   });
   li.innerHTML=h;
   li.onclick=e=>{
