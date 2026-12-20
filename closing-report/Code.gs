@@ -1265,11 +1265,41 @@ function kaitenItems(code, sid) {
 }
 
 
+// ── ポジション：「スタッフ_店舗名」シートがある店だけ、開店時チェック（ランチ・17時）の最初に出す
+//   シートは「名前」列にスタッフ、「担当」列にポジション（責任者・キッチン・ホール・ドリンク など）を並べる
+const POS_SHEET = 'スタッフ_';
+function posConfig(store) {
+  const t = ktTable(ss().getSheetByName(POS_SHEET + store), '名前');
+  if (!t) return null;
+  const cn = t.col('名前'), cr = t.col('担当');
+  const pick = (c) => (c < 0 ? [] : t.rows.map((r) => String(r[c] || '').trim()).filter(Boolean));
+  const names = pick(cn), roles = pick(cr);
+  return roles.length ? { names, roles } : null;
+}
+/** ポジションの入力チェック（ページと同じ決まり）。pos：[{name, roles:[]}] */
+function posErrors(pos, roles) {
+  const e = [];
+  if (!Array.isArray(pos) || !pos.length) return ['ポジションを入れてください。'];
+  if (pos.some((x) => !String(x.name || '').trim())) e.push('ポジション：名前を選んでください。');
+  if (pos.some((x) => !(x.roles || []).length)) e.push('ポジション：担当がない人がいます。');
+  const nm = pos.map((x) => String(x.name || '').trim()).filter(Boolean);
+  if (new Set(nm).size < nm.length) e.push('ポジション：同じ名前が2回選ばれています。');
+  if (roles.indexOf('責任者') >= 0 && pos.filter((x) => (x.roles || []).indexOf('責任者') >= 0).length !== 1) e.push('ポジション：責任者を1人選んでください。');
+  const lack = roles.filter((r) => r !== '責任者' && !pos.some((x) => (x.roles || []).indexOf(r) >= 0));
+  if (lack.length) e.push(`ポジション：${lack.join('・')}の担当がいません。`);
+  return e;
+}
+function posLine(pos) { return pos.map((x) => String(x.name).trim() + ((x.roles || []).indexOf('責任者') >= 0 ? '（責任者）' : '') + '：' + (x.roles || []).filter((r) => r !== '責任者').join('・')).join('／'); }
+
+
 function kaitenPage_(code, sid, dateOverride, close) {
   const K = KAITEN[code];
   if (!K || (close && !K.closing)) return HtmlService.createHtmlOutput('<p style="font-size:18px;padding:20px">URLが違います。石川さんに正しいURLを確認してください。</p>');
   const list = close ? K.closing : K.sessions;
-  const sessions = list.map((x) => ({ id: x.id, head: x.head, deadline: x.deadline, close: !!x.close, items: kaitenItems(code, x.id), day: dateOverride || ktDay(x) }));
+  const P = close ? null : posConfig(K.store);
+  // ポジションの人数の最初の値：ランチ2人、17時3人（画面の［－］［＋］で変えられる）
+  const sessions = list.map((x) => Object.assign({ id: x.id, head: x.head, deadline: x.deadline, close: !!x.close, items: kaitenItems(code, x.id), day: dateOverride || ktDay(x) },
+    P && !x.close ? { pos: { names: P.names, roles: P.roles, n: x.id === '11' ? 2 : 3 } } : {}));
   // 仕込みチェック：「仕込みチェック_店舗名」シートに項目がある店だけ、開店時チェックのページに切り替えで出す
   const prep = close ? [] : prepItems(K.store);
   if (prep.length) sessions.push({ id: PREP_SID, head: K.name + '\n仕込みチェック', deadline: '', prep: true, items: prep, day: dateOverride || ktDay({ close: true }) });
@@ -1284,6 +1314,7 @@ function kaitenPage_(code, sid, dateOverride, close) {
     : night && nightDef ? nightDef : now >= '14:00' && K.sessions.length > 1 ? K.sessions[1].id : K.sessions[0].id;
   const t = HtmlService.createTemplateFromFile('kaiten');
   t.checksSrc = buildChecks.toString();
+  t.posSrc = posErrors.toString();
   t.payload = JSON.stringify({ code, shop: K.name, today: sessions.find((x) => x.id === def).day, sessions, sid: def }).replace(/</g, '\\u003c');
   return t.evaluate().setTitle(K.name + (close ? ' 閉店チェック' : ' 開店時チェック')).addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -1324,6 +1355,8 @@ function apiKaitenSubmit(p) {
   const code = p && p.code, K = KAITEN[code], S = K && ktSess(code, p.sid);
   if (!S) throw new Error('URLが違います。ページを開き直してください。');
   const iso = ktDay(S), items = kaitenItems(code, S.id), got = {};
+  const P = S.close || S.prep ? null : posConfig(K.store);
+  if (P) { const pe = posErrors(p.pos, P.roles); if (pe.length) throw new Error(pe.join(' ')); }
   (p.marks || []).forEach((m) => { got[String(m.n)] = m; });
   const ng = [], miss = [], pm = [], keep = {};
   let ph = 0;
@@ -1347,6 +1380,7 @@ function apiKaitenSubmit(p) {
     } catch (e) { console.error('写真の整理に失敗：' + e); }
     const prev = ktGet(code, iso, S.id);
     rep = { ng, miss, pm, need: items.reduce((a, b) => a + (b.opt ? 0 : b.p), 0), ph, t: ktNow(), n: prev ? (prev.n || 1) + 1 : 1, via: 'page' };
+    if (P) rep.pos = posLine(p.pos);
     ktSet(code, iso, S.id, rep);
     ktLog(code, iso, S, rep, url);
   } finally { lock.releaseLock(); }
@@ -1534,16 +1568,17 @@ function ktLogSheet() {
   let sh = ss().getSheetByName(KT_LOG);
   if (!sh) {
     sh = ss().insertSheet(KT_LOG);
-    sh.appendRow(['日付', '店舗', '回', '送った時刻', '何回目', '✕の項目', '報告にない項目', '写真（必要枚数）', '締切後の確認', '写真フォルダ']);
+    sh.appendRow(['日付', '店舗', '回', '送った時刻', '何回目', '✕の項目', '報告にない項目', '写真（必要枚数）', '締切後の確認', '写真フォルダ', 'ポジション']);
   }
   if (!sh.getRange(1, 10).getValue()) sh.getRange(1, 10).setValue('写真フォルダ');
+  if (!sh.getRange(1, 11).getValue()) sh.getRange(1, 11).setValue('ポジション');
   return sh;
 }
 function ktLog(code, iso, S, r, url) {
   const sh = ktLogSheet(), row = sh.getLastRow() + 1;
   sh.getRange(row, 1, 1, 4).setNumberFormat('@');
   const photo = S.prep ? (r.staff ? '担当：' + r.staff : '') : r.via === 'page' ? `${r.ph}枚（必要${r.need}枚）` : r.need;
-  sh.getRange(row, 1, 1, 10).setValues([[iso, KAITEN[code].store, ktLab(S), r.t, r.n, r.ng.map((x) => x.n + (x.r ? `（${x.r}）` : '')).join('、'), r.miss.join('、'), photo, '', url || '']]);
+  sh.getRange(row, 1, 1, 11).setValues([[iso, KAITEN[code].store, ktLab(S), r.t, r.n, r.ng.map((x) => x.n + (x.r ? `（${x.r}）` : '')).join('、'), r.miss.join('、'), photo, '', url || '', r.pos || '']]);
 }
 function ktMark(code, iso, dl, txt) {
   const sh = ktLogSheet(), n = sh.getLastRow();
@@ -1840,5 +1875,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { updateCode_, KAITEN, ktTable, heitenCheck, apiPrepSubmit, prepCheck, kaitenPage_, PREP_SID, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { updateCode_, posErrors, posLine, posConfig, KAITEN, ktTable, heitenCheck, apiPrepSubmit, prepCheck, kaitenPage_, PREP_SID, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }

@@ -17,6 +17,7 @@ const hasNot = (text, s, label) => { assert.ok(text.indexOf(s) < 0, `${label}：
 // シートを読む部分は、テスト用の値に差し替える
 const ITEMS = [{ n: 'HACCP記録', p: 1, h: '' }, { n: 'お米・味噌汁・フライヤー温度', p: 3, h: '' }, { n: 'エアコン稼働', p: 1, h: '' }];
 sandbox.kaitenItems = () => ITEMS;
+sandbox.posConfig = () => null;   // ポジションのシートがない店（川田以外）
 sandbox.ktGoal = () => ({ sales: 200000, labor: 50000, hours: 33.3 });
 sandbox.ktClosed = () => false;
 sandbox.ktReports = () => '定時報告 4／4回 ✅\n閉店報告 ✅';
@@ -92,6 +93,16 @@ const ok2 = G.apiKaitenSubmit({ code: 'shirokichi', sid: '11', marks: [
 eq(ok2.ok, true, '問題なし');
 has(ok2.text, '✅ 11時の開店報告OK', '問題なしの1行目');
 has(ok2.text, '📷 写真5枚 保存しました', '写真の保存');
+
+// ポジション（シートがある店）：抜けがあると記録しない、そろっていれば記録に残す
+sandbox.posConfig = () => ({ names: ['山本', '大矢'], roles: ['責任者', 'キッチン', 'ホール', 'ドリンク'] });
+const M3 = [{ n: 'HACCP記録', on: true, ph: ['A'] }, { n: 'お米・味噌汁・フライヤー温度', on: true, ph: ['B', 'C', 'D'] }, { n: 'エアコン稼働', on: true, ph: ['E'] }];
+let perr = '';
+try { G.apiKaitenSubmit({ code: 'shirokichi', sid: '11', marks: M3, pos: [{ name: '山本', roles: ['責任者', 'キッチン'] }] }); } catch (e) { perr = e.message; }
+has(perr, 'ホール・ドリンクの担当がいません', 'ポジションの抜けは送れない');
+G.apiKaitenSubmit({ code: 'shirokichi', sid: '11', marks: M3, pos: [{ name: '山本', roles: ['責任者', 'キッチン', 'ドリンク'] }, { name: '大矢', roles: ['ホール'] }] });
+eq(saved['11'].pos, '山本（責任者）：キッチン・ドリンク／大矢：ホール', 'ポジションを記録');
+sandbox.posConfig = () => null;
 
 // ── 定時報告を送る回（中休み）
 const cfgS = { teijiHoursWeekday: [13, 15, 19, 21], teijiHoursHoliday: [13, 15, 17, 19, 21] };

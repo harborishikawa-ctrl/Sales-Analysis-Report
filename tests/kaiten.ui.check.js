@@ -9,6 +9,7 @@ const sandbox = { module: { exports: {} }, console };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../closing-report/Code.gs'), 'utf8'), sandbox);
 const checksSrc = vm.runInContext('buildChecks.toString()', sandbox);
+const posSrc = vm.runInContext('posErrors.toString()', sandbox);
 const PREP = [
   { g: '毎日の仕込み・補充', n: '米の浸水', q: '', h: '翌日が月～木は5パック、金・土・日・祝は6パック' },
   { g: '毎日の仕込み・補充', n: 'かえし醤油の補充', q: '', h: '' },
@@ -28,7 +29,7 @@ const stub = `window.__calls=[]; window.google={script:{run:(function(){let ok=n
 
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '../closing-report/kaiten.html'), 'utf8');
-  html = html.replace('<?!= payload ?>', JSON.stringify(payload)).replace('<?!= checksSrc ?>', checksSrc).replace('<script>', `<script>${stub}</script><script>`);
+  html = html.replace('<?!= payload ?>', JSON.stringify(payload)).replace('<?!= checksSrc ?>', checksSrc).replace('<?!= posSrc ?>', posSrc).replace('<script>', `<script>${stub}</script><script>`);
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 390, height: 900 }, deviceScaleFactor: process.argv[2] ? 2 : 1 });
   const errs = [];

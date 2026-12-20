@@ -73,6 +73,19 @@
   .staff{padding:10px 16px;border-bottom:1px solid #eef0f2;font-size:13px}
   .staff label{display:block;margin-bottom:4px;color:#57606a}
   #sw a{display:block;margin-top:6px;color:#0969da}
+  li.posbox{padding:12px 16px;background:#fff}
+  li.posbox.need{background:#fff5f5}
+  .pt{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:15px}
+  .pcnt button{width:34px;height:34px;padding:0;font-size:18px;background:#fff;color:#1f2328;border:1px solid #d0d7de;border-radius:8px;font-weight:400}
+  .pcnt b{display:inline-block;min-width:36px;text-align:center}
+  .pp{border-top:1px solid #eef0f2;margin-top:10px;padding-top:8px}
+  .pl{font-size:12px;color:#57606a;margin:6px 0 4px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{padding:7px 11px;border:1px solid #d0d7de;border-radius:16px;background:#fff;color:#1f2328;font-size:14px;font-weight:400;width:auto}
+  .chip.on{background:#0969da;border-color:#0969da;color:#fff}
+  .chip.r.on{background:#1a7f37;border-color:#1a7f37}
+  .chip.boss.on{background:#bf8700;border-color:#bf8700}
+  .chip.chg{border-style:dashed;color:#0969da}
 </style>
 </head>
 <body>
@@ -100,6 +113,7 @@
 <script>
 const D = <?!= payload ?>;
 const buildChecks = <?!= checksSrc ?>;
+const posErrors = <?!= posSrc ?>;
 let S = D.sessions.find(x=>x.id===D.sid)||D.sessions[0];
 let ITEMS = S.items, HEAD = S.head;
 let st = [];
@@ -107,13 +121,56 @@ let tried = false, sent = false;
 const $ = id=>document.getElementById(id);
 const dayLabel = iso=>{const td=new Date(iso+"T00:00:00"); return (td.getMonth()+1)+"/"+td.getDate()+"（"+"日月火水木金土"[td.getDay()]+"）";};
 let DAY = dayLabel(D.today);
+let pos = [];   // ポジション：[{name, roles:[], ed}]（ed：名前を選び直し中）
 let pst = {}, staff = "";   // 仕込みチェック：{'区分｜項目':{s,r}}
 const pk = it=>it.g+"｜"+it.n;
 let PC = 0;
 const run = (fn, arg)=>new Promise((ok, ng)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[fn](arg));
 const blank = ()=>ITEMS.map(()=>({on:false, r:"", ph:[]}));  // ph：{blob, url, id, up, err}
 
-function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();pst={};tried=false;sent=false;DAY=dayLabel(S.day||D.today);
+const posKey = ()=>"pos|"+D.code+"|"+S.id;
+function loadPos(){
+  pos=[]; if(!S.pos) return;
+  try{ const v=JSON.parse(localStorage.getItem(posKey())||"[]"); if(Array.isArray(v)) pos=v.map(x=>({name:String(x.name||""), roles:(x.roles||[]).filter(r=>S.pos.roles.indexOf(r)>=0), ed:false})); }catch(e){}
+  if(!pos.length) for(let k=0;k<S.pos.n;k++) pos.push({name:"", roles:[], ed:false});
+}
+function savePos(){ try{ localStorage.setItem(posKey(), JSON.stringify(pos.map(x=>({name:x.name, roles:x.roles})))); }catch(e){} }
+function posErrs(){ return S.pos ? posErrors(pos, S.pos.roles) : []; }
+function posText(){
+  return "【ポジション】"+pos.length+"人\n"+pos.map(x=>x.name.trim()+(x.roles.indexOf("責任者")>=0?"（責任者）":"")+"："+x.roles.filter(r=>r!=="責任者").join("・")).join("\n");
+}
+function posLi(){
+  const li=document.createElement("li"); li.className="posbox"+(tried&&posErrs().length?" need":"");
+  let h=`<div class="pt"><span>ポジション</span><span class="pcnt"><button type="button" data-n="-1">－</button><b>${pos.length}人</b><button type="button" data-n="1">＋</button></span></div>`;
+  pos.forEach((x,i)=>{
+    h+=`<div class="pp" data-p="${i}"><div class="pl">${i+1}人目${x.name&&!x.ed?"":"：名前をタップ"}</div><div class="chips">`;
+    if(x.name&&!x.ed) h+=`<button type="button" class="chip on">${esc(x.name)}</button><button type="button" class="chip chg" data-chg="1">名前を変える</button>`;
+    else{
+      const used=pos.filter((y,k)=>k!==i).map(y=>y.name);
+      S.pos.names.filter(n=>used.indexOf(n)<0).forEach(n=>{h+=`<button type="button" class="chip${n===x.name?" on":""}" data-name="${esc(n)}">${esc(n)}</button>`;});
+      h+=`<button type="button" class="chip chg" data-free="1">＋手で入力</button>`;
+    }
+    h+=`</div><div class="pl">担当（いくつでも）</div><div class="chips">`+S.pos.roles.map(r=>`<button type="button" class="chip r${r==="責任者"?" boss":""}${x.roles.indexOf(r)>=0?" on":""}" data-role="${esc(r)}">${esc(r)}</button>`).join("")+`</div></div>`;
+  });
+  li.innerHTML=h;
+  li.onclick=e=>{
+    const b=e.target.closest("button"); if(!b) return;
+    if(lockIfSent()) return;
+    if(b.dataset.n){ const n=pos.length+(+b.dataset.n); if(n<1||n>8) return; if(n>pos.length) pos.push({name:"",roles:[],ed:false}); else pos.pop(); }
+    else{
+      const x=pos[+b.closest(".pp").dataset.p];
+      if(b.dataset.chg) x.ed=true;
+      else if(b.dataset.name!==undefined){ x.name=b.dataset.name; x.ed=false; }
+      else if(b.dataset.free){ const v=(prompt("名前を入れてください")||"").trim(); if(!v) return; x.name=v; x.ed=false; }
+      else if(b.dataset.role){ const r=b.dataset.role, k=x.roles.indexOf(r);
+        if(k>=0) x.roles.splice(k,1); else { if(r==="責任者") pos.forEach(y=>{const j=y.roles.indexOf(r); if(j>=0) y.roles.splice(j,1);}); x.roles.push(r); }
+        x.roles.sort((a,c)=>S.pos.roles.indexOf(a)-S.pos.roles.indexOf(c)); }
+    }
+    savePos(); render();
+  };
+  return li;
+}
+function setS(s){S=s;ITEMS=S.items;HEAD=S.head;st=blank();pst={};tried=false;sent=false;DAY=dayLabel(S.day||D.today);loadPos();
   $("kn").style.display=S.prep?"none":""; $("pn").style.display=S.prep?"":"none"; $("pgw").style.display=S.prep?"none":"";
   $("ttl").textContent=HEAD.split("\n").pop().split("｜")[0];
   $("shop").textContent = D.shop; $("d").textContent = DAY; $("dl").textContent = S.deadline; $("dlw").style.display = S.deadline ? "" : "none";
@@ -129,6 +186,7 @@ function render(){
   if(S.prep) return renderPrep();
   const ul=$("list"); ul.innerHTML="";
   if(!ITEMS.length){ul.innerHTML='<li><div class="row">チェック項目が登録されていません。店長に連絡してください。</div></li>';return;}
+  if(S.pos) ul.appendChild(posLi());
   ITEMS.forEach((it,i)=>{
     const li=document.createElement("li"), x=st[i], n=x.ph.length;
     if(x.on) li.classList.add("on");
@@ -217,7 +275,7 @@ function upload(i,p){
 
 function text(){
   if(S.prep) return HEAD+"\n"+DAY+"　担当："+staff.trim()+"\n\n"+buildChecks([], ITEMS, {prep:pst}).text.replace(/^【仕込みチェック】\n/,"");
-  let t=HEAD+"\n"+DAY, n=0;
+  let t=HEAD+"\n"+DAY+(S.pos?"\n\n"+posText()+"\n":""), n=0;
   ITEMS.forEach((it,i)=>{
     const c=st[i].ph.length; n+=c;
     t+="\n"+(st[i].on?"⭕":"✕")+" "+it.n+(c?"\u{1F4F7}"+c:"");
@@ -231,6 +289,7 @@ function upd(){
   $("cnt").textContent=st.filter(s=>s.on).length;
   $("pg").textContent=st.reduce((a,s)=>a+s.ph.length,0);
   if(!tried||sent) return;
+  const pe=posErrs(); if(pe.length){ msg(pe.join(" ")); return; }
   const miss=st.filter(s=>!s.on && !s.r.trim()).length;
   const photo=ITEMS.filter((it,i)=>st[i].on && st[i].ph.length<it.p && !it.opt).length;
   msg(miss ? `チェックがない項目が${miss}件あります。✕の理由と対応を書くと送れます。` : photo ? `写真が足りない項目が${photo}件あります（赤い📷）。` : "");
@@ -241,13 +300,14 @@ $("send").onclick=async()=>{
   if(!ITEMS.length) return;
   if(S.prep) return sendPrep();
   tried=true; render();
+  if(posErrs().length){ window.scrollTo(0,0); return; }
   if(st.some(s=>!s.on && !s.r.trim())) return;
   if(ITEMS.some((it,i)=>st[i].on && st[i].ph.length<it.p && !it.opt)) return;
   if(st.some(s=>s.ph.some(p=>p.up))){ msg("写真を送信中です。少し待ってから、もう一度押してください。"); return; }
   if(st.some(s=>s.ph.some(p=>p.err||!p.id))){ msg("送れていない写真があります。赤い写真をタップして、もう一度送ってください。"); return; }
   const b=$("send"); b.disabled=true; b.textContent="送信中…";
   try{
-    const r=await run("apiKaitenSubmit",{code:D.code, sid:S.id, marks:ITEMS.map((it,i)=>({n:it.n, on:st[i].on, r:st[i].r, ph:st[i].ph.map(p=>p.id)}))});
+    const r=await run("apiKaitenSubmit",{code:D.code, sid:S.id, marks:ITEMS.map((it,i)=>({n:it.n, on:st[i].on, r:st[i].r, ph:st[i].ph.map(p=>p.id)})), pos:S.pos?pos.map(x=>({name:x.name.trim(), roles:x.roles})):null});
     sent=true; render();
     const res=$("res"); res.textContent=r.text; res.className="result show"+(r.ok?"":" warn");
     $("pv").textContent="【LINEに送られる文章】\n\n"+text(); $("pv").classList.add("show");
