@@ -34,7 +34,8 @@ const STORE_LAYOUTS = {
     inventorySheet: '棚卸',
   },
 
-  // 売上は税込で入力（日計(税抜)＝税込合計÷1.1）。本部の報告書には税抜で入れ、テイクアウト・テイクその他はディナーに含める。
+  // 売上は税込で入力。本部の報告書には税抜で入れ、テイクアウトはディナーに含める。
+  // テイクの税率は月によって違う（11月は÷1.1、12月は÷1.08）ので、ディナーは「日計(税抜) − ランチ(税抜)」で出し、営業分析表の日計(税抜)と必ず合わせる。
   // 現金管理の列はない。
   '駄目な隣人': {
     analysisSheet: '営業分析表',
@@ -45,6 +46,7 @@ const STORE_LAYOUTS = {
     lunchParts: ['lunch'],
     dinnerParts: ['dinner', 'takeout', 'takeOther'],
     taxDivisor: 1.1,
+    dinnerFromSales: true,
     headerChecks: { J4: 'ランチ', K4: 'ディナー', L4: 'テイクアウト', N4: '日計(税抜)', Q4: 'ランチ日計', R4: 'ディナー日計' },
     prevInventoryCell: 'AC2', prevInventoryLabel: { cell: 'AB2', text: '前月棚卸' },
     formulaCheckCols: ['E', 'G', 'H', 'M', 'N', 'O', 'P', 'S', 'T', 'U', 'Y', 'Z', 'AB', 'AC', 'AD', 'AG', 'AH', 'AI'],
@@ -81,9 +83,21 @@ function findLayout(storeName) {
 
 /** ランチ・ディナーの税抜金額（店舗の設定に合わせて合算・税抜換算する） */
 function mealSales(day, layout, which) {
+  if (which === 'dinner' && layout.dinnerFromSales) return num(day.sales) - mealSales(day, layout, 'lunch');
   const parts = (which === 'lunch' ? layout.lunchParts : layout.dinnerParts) || [which];
   const s = parts.reduce((a, p) => a + num(day[p]), 0);
   return s / (layout.taxDivisor || 1);
+}
+
+/** 照合用：ランチ・ディナー・テイクの入力から計算した日計(税抜)。
+ *  ディナーを日計から出す店（隣人）は、テイク÷1.1（11月の式）とテイク÷1.08（12月の式）のうち日計に近い方を使う */
+function salesFromParts(day, layout) {
+  if (!layout.dinnerFromSales) return mealSales(day, layout, 'lunch') + mealSales(day, layout, 'dinner');
+  const div = layout.taxDivisor || 1;
+  const base = (num(day.lunch) + num(day.dinner)) / div;
+  const take = (layout.dinnerParts || []).filter((p) => p !== 'dinner').reduce((a, p) => a + num(day[p]), 0);
+  const cands = [base + take / div, base + num(day.takeout) / 1.08];
+  return cands.reduce((b, x) => (Math.abs(x - num(day.sales)) < Math.abs(b - num(day.sales)) ? x : b));
 }
 
 // 本部の報告書に書き込む欄（全週共通）。label は欄の見出しで、書き込む前に照合する。
@@ -357,7 +371,7 @@ function checkDays(days, purchaseByDate, layout, opts) {
   days.forEach((d, i) => {
     const label = d.key.slice(5).replace('-', '/');
     // 売上（税抜）＝ ランチ ＋ ディナー（＋テイクアウトなど）を税抜にしたもの
-    const parts = mealSales(d, layout, 'lunch') + mealSales(d, layout, 'dinner');
+    const parts = salesFromParts(d, layout);
     if (isNumber(d.sales) && Math.abs(d.sales - parts) >= 1) {
       issues.push({ sheet: '営業分析表', cell: `${c.sales}${d.row}`, msg: `${label}：売上${round0(d.sales)}円が、ランチ・ディナーなどの合計${round0(parts)}円（税抜）と合いません。` });
     }
