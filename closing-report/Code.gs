@@ -588,7 +588,7 @@ function onOpen() {
     .addSeparator()
     .addItem('社長共有用の現金管理表を作る・更新する', 'updateShareMenu')
     .addSeparator()
-    .addItem('最新版にする（プログラムの更新）', 'updateCode')
+    .addItem('毎日の確認の時間を設定し直す', 'setupKaitenMenu')
     .addToUi();
 }
 
@@ -1603,7 +1603,10 @@ function ktCleanPhotos_() {
 function kaitenCheck17() { kaitenCheck('17', '17:00'); }
 /** 閉店チェック：締切はなし。次の日の朝に、前の日の分（未提出・✕・写真不足）を確認する */
 function heitenCheck() { kaitenCheck('閉店', '', ktShift(ktToday(), -1)); prepCheck(ktShift(ktToday(), -1)); }
-/** 締切の約20分後に動く。deadline を渡すと、その締切の店だけを見る（四郎吉11:00と川田11:30を分けるため） */
+/** 締切の15分の余裕が終わったあとに動く。deadline を渡すと、その締切の店だけを見る（四郎吉11:00と川田11:30を分けるため） */
+// 締切のあと、この分数までに送れば遅れにしない（12/25 石川さん：毎日間に合っていないので15分の余裕）
+const KT_GRACE = 15;
+function ktAddMin(hm, m) { const [h, mi] = String(hm).split(':').map(Number), t = h * 60 + mi + m; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }
 function kaitenCheck(sid, deadline, day) {
   const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
   const iso = day || ktToday(), lines = [];
@@ -1616,7 +1619,7 @@ function kaitenCheck(sid, deadline, day) {
     const r = ktGet(code, iso, sid), w = [];
     if (!r) w.push(S.close ? '未提出' : `未提出（締切${S.deadline}）`);
     else {
-      if (!S.close && r.t > S.deadline) w.push(`提出 ${r.t}（締切${S.deadline}）`);
+      if (!S.close && r.t > ktAddMin(S.deadline, KT_GRACE)) w.push(`提出 ${r.t}（締切${S.deadline}）`);
       r.miss.forEach((n) => w.push(n + '：報告なし'));
       r.ng.forEach((x) => w.push(x.n + '：✕' + (x.r ? `（${x.r}）` : '')));
       if (r.via === 'page') (r.pm || []).forEach((x) => w.push('写真 ' + x));
@@ -1804,7 +1807,7 @@ function updateShares() {
 }
 
 
-/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:20ごろ・11:50ごろ・17:20ごろ）と、閉店チェックの確認（次の日の朝6:20ごろ）を毎日動かす */
+/** 最初に1回だけ実行（店や締切を足したときも1回）：締切のあとの確認（11:35ごろ・12:05ごろ・17:35ごろ。15分の余裕のあと。Googleの都合で前後15分ずれる）と、閉店チェックの確認（次の日の朝6:20ごろ）を毎日動かす */
 // ── 最新版にする（コピペなしで更新） ─────────────
 //   GitHubに置いてある最新のファイルを読み込んで、このプロジェクトの中身を入れ替え、今のURLのまま新しいバージョンでデプロイし直す。
 //   最初の1回だけ：script.google.com/home/usersettings で「Google Apps Script API」をオンにして、この関数を実行して許可する。
@@ -1859,13 +1862,14 @@ function updateCode_() {
 }
 
 
+function setupKaitenMenu() { setupKaiten(); SpreadsheetApp.getUi().alert('設定しました。開店時チェックの確認は、締切の15分後のあと（11:35ごろ・12:05ごろ・17:35ごろ）に届きます。'); }
 function setupKaiten() {
   ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('heitenCheck').timeBased().atHour(6).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('updateShares').timeBased().atHour(6).nearMinute(10).everyDays(1).inTimezone(tz()).create();
-  ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(20).everyDays(1).inTimezone(tz()).create();
-  ScriptApp.newTrigger('kaitenCheck1130').timeBased().atHour(11).nearMinute(50).everyDays(1).inTimezone(tz()).create();
-  ScriptApp.newTrigger('kaitenCheck17').timeBased().atHour(17).nearMinute(20).everyDays(1).inTimezone(tz()).create();
+  ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(35).everyDays(1).inTimezone(tz()).create();
+  ScriptApp.newTrigger('kaitenCheck1130').timeBased().atHour(12).nearMinute(5).everyDays(1).inTimezone(tz()).create();
+  ScriptApp.newTrigger('kaitenCheck17').timeBased().atHour(17).nearMinute(35).everyDays(1).inTimezone(tz()).create();
   UrlFetchApp.fetch('https://api.line.me/v2/bot/info', { headers: { Authorization: 'Bearer ' + lineToken() }, muteHttpExceptions: true });
   console.log('写真の保存先：' + ktPhotoRoot_().getUrl());
   updateShares();

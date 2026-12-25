@@ -133,6 +133,15 @@ has(pushed[0], '駄目な隣人', '11:20の確認に隣人も入る（締切11:0
 hasNot(pushed[1], '駄目な隣人', '11:50の確認に隣人は入れない');
 has(pushed[2], '駄目な隣人', '17:20の確認に隣人も入る');
 eq(G.KAITEN.rinjin.sessions.map((x) => x.deadline), ['11:00', '17:00'], '隣人の締切');
+// 締切のあと15分までは遅れにしない（12/25）
+const okRep = (t) => ({ t, ng: [], miss: [], pm: [], ph: 1, need: 1, via: 'page' });
+sandbox.ktGet = (c) => (c === 'rinjin' ? okRep('17:15') : c === 'kawata' ? okRep('17:16') : okRep('16:50'));
+sandbox.kaitenCheck('17', '17:00');
+hasNot(pushed[3], '駄目な隣人', '締切から15分以内（17:15）は遅れにしない');
+has(pushed[3], '鰻 川田\n・提出 17:16（締切17:00）', '15分を過ぎたら遅れ');
+eq(sandbox.ktAddMin('11:50', 15), '12:05', '時刻の足し算（時をまたぐ）');
+pushed.pop();
+sandbox.ktGet = () => null;
 has(G.kaitenReplyText('kawata', '2026-12-17', G.KAITEN.kawata.sessions[0], { miss: [], ng: [], need: 14 }), '✅ 11:30の開店報告OK', '川田ランチの返信');
 
 // ── 閉店チェック（締切なし。次の日の朝に前の日の分を確認）
