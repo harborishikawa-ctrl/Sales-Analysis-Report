@@ -167,8 +167,9 @@ eq(G.budgetByWeekday([[new Date(2026, 11, 7), 100000], [new Date(2026, 11, 14), 
   eq(C.pickAnalysisUrl(rows, '四郎吉', '2027-01-01', 'old'), 'u01', '1/1は1月のリンク');
   eq(C.pickAnalysisUrl(rows, '鰻川田', '2027-01-01', 'old'), 'old', '「月別リンク」にない店舗は「設定」のリンク');
   eq(C.pickAnalysisUrl(rows, '駄目な隣人', '2027-01-05', ''), 't01', '店舗名の空白は無視');
-  eq(C.budgetSources(rows, '四郎吉', 'old', '2026-12-26'), ['u12', 'u01'], '予算：先月以降の月を全部取り込む');
-  eq(C.budgetSources(rows, '四郎吉', 'old', '2027-02-10'), ['u01'], '予算：古い月は取り込まない');
-  eq(C.budgetSources(rows, '鰻川田', 'old', '2026-12-26'), ['old'], '予算：「月別リンク」にない店舗は「設定」のリンク');
+  eq(C.budgetSources(rows, '四郎吉', 'old'), ['old', 'u12', 'u01'], '予算：「設定」＋月別リンクの月すべて');
+  eq(C.budgetSources(rows, '四郎吉', 'u12'), ['u12', 'u01'], '予算：同じリンクは1回');
+  eq(C.budgetSources(rows, '鰻川田', 'old'), ['old'], '予算：「月別リンク」にない店舗は「設定」のリンク');
+  eq(C.budgetSources(rows, '鰻川田', ''), [], '予算：リンクがなければ取り込まない');
 }
 console.log(`翌月の営業分析表のテスト：${pass}件 すべてOK`);

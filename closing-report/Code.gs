@@ -988,12 +988,10 @@ function pickAnalysisUrl(links, store, key, fallback) {
   return hit ? hit.url : (fallback || '');
 }
 
-/** 予算を取り込む営業分析表：「月別リンク」の先月以降の分。「月別リンク」がない店舗は「設定」のリンク */
-function budgetSources(links, store, fallback, todayKey) {
-  const from = (() => { const [y, m] = todayKey.split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
-  const mine = links.filter((x) => x.store === store);
-  if (!mine.length) return fallback ? [fallback] : [];
-  return mine.filter((x) => x.ym >= from).map((x) => x.url);
+/** 予算を取り込む営業分析表：「設定」のリンク＋「月別リンク」にあるその店の月すべて（同じリンクは1回） */
+function budgetSources(links, store, fallback) {
+  const urls = (fallback ? [fallback] : []).concat(links.filter((x) => x.store === store).map((x) => x.url));
+  return urls.filter((u, i) => urls.indexOf(u) === i);
 }
 
 /** 営業分析表から日別の売上予算・人件費予算を取り込み、「予算」シートを上書きする（その店舗・その月の分） */
@@ -1002,20 +1000,22 @@ function importBudgets() {
   const b = ss().getSheetByName(SHEET_BUDGET);
   const v = b.getDataRange().getValues();
   let rows = v.slice(1).filter((r) => r[0] !== '');
-  const done = [];
+  const done = [], failed = [];
   const links = readMonthLinks();
-  const todayKey = dateKey(new Date());
   STORES.forEach((st) => {
     const c = cfgs[st];
     if (!c) return;
-    budgetSources(links, st, c.analysisUrl, todayKey).forEach((url) => {
-      const got = withSpreadsheet(url, (book) => {
+    budgetSources(links, st, c.analysisUrl).forEach((url) => {
+      let got;
+      try {
+        got = withSpreadsheet(url, (book) => {
         const sh = book.getSheetByName('営業分析表');
         if (!sh) throw new Error(`${st}：営業分析表シートがありません。`);
         const vals = sh.getDataRange().getValues();
         const bi = colIndex(c.budgetCol), li = c.laborBudgetCol ? colIndex(c.laborBudgetCol) : -1;
         return vals.filter((r) => r[0] instanceof Date).map((r) => [r[0], st, r[bi], li >= 0 ? r[li] : '']);
-      });
+        });
+      } catch (e) { failed.push(`${st}：${e.message}`); return; } // 1つ読めなくても、ほかの月・店は取り込む
       if (!got.length) return;
       const ym = dateKey(got[0][0]).slice(0, 7);
       rows = rows.filter((r) => !(String(r[1]) === st && (r[0] instanceof Date ? dateKey(r[0]) : String(r[0])).slice(0, 7) === ym));
@@ -1025,7 +1025,17 @@ function importBudgets() {
   });
   if (b.getLastRow() > 1) b.getRange(2, 1, b.getLastRow() - 1, 4).clearContent();
   if (rows.length) b.getRange(2, 1, rows.length, 4).setValues(rows);
+  if (failed.length) done.push('読めなかったもの：' + failed.join('／'));
   return done;
+}
+
+/** 毎朝6:30ごろに自動で動く：予算を営業分析表から取り込む（月が変わっても「月別リンク」の新しい月の予算が入る）。
+ *  読めないリンクがあったときだけ、石川さんにLINEで知らせる */
+function importBudgetsDaily() {
+  const done = importBudgets();
+  const bad = done.filter((x) => x.indexOf('読めなかったもの') === 0);
+  const admin = PropertiesService.getScriptProperties().getProperty('ADMIN_ID');
+  if (bad.length && admin) linePush(admin, '【予算の自動取り込み】\n' + bad.join('\n'));
 }
 
 
@@ -1903,9 +1913,10 @@ function updateCode_() {
 }
 
 
-function setupKaitenMenu() { setupKaiten(); SpreadsheetApp.getUi().alert('設定しました。開店時チェックの確認は、締切の15分後のあと（11:35ごろ・12:05ごろ・17:35ごろ）に届きます。'); }
+function setupKaitenMenu() { setupKaiten(); SpreadsheetApp.getUi().alert('設定しました。開店時チェックの確認は、締切の15分後のあと（11:35ごろ・12:05ごろ・17:35ごろ）に届きます。予算は毎朝6:30ごろに営業分析表から自動で取り込みます。'); }
 function setupKaiten() {
-  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck|^updateShares$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach((t) => { if (/^kaitenCheck|^heitenCheck|^updateShares$|^importBudgetsDaily$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('importBudgetsDaily').timeBased().atHour(6).nearMinute(30).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('heitenCheck').timeBased().atHour(6).nearMinute(20).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('updateShares').timeBased().atHour(6).nearMinute(10).everyDays(1).inTimezone(tz()).create();
   ScriptApp.newTrigger('kaitenCheck11').timeBased().atHour(11).nearMinute(35).everyDays(1).inTimezone(tz()).create();
