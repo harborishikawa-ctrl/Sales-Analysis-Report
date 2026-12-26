@@ -78,6 +78,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 .tri button[aria-pressed="true"][data-s="x"]{background:var(--bad-bg);border-color:var(--bad)}
 .ci.need .tri button{border-color:var(--bad)}
 .shots{display:flex;flex-wrap:wrap;gap:6px}
+.cnext{position:sticky;z-index:4;background:var(--card);border:2px solid var(--line-green);border-radius:10px;padding:8px 10px}
+.cnext .t{font-weight:700;font-size:14px}
+.cnext .h{font-size:12px;color:var(--sub);margin:2px 0 6px}
+.cnext .nb{width:100%;padding:12px;font:inherit;font-size:16px;font-weight:700;border:0;border-radius:8px;background:var(--line-green);color:#fff}
+.cnext .ns{width:100%;margin-top:4px;padding:6px;font:inherit;font-size:13px;background:none;border:1px solid var(--line);border-radius:8px;color:var(--sub)}
 .shot.alb{width:44px;font-size:20px;border-style:solid}
 .shot{width:60px;height:60px;border-radius:8px;border:2px dashed var(--line);background:var(--bg) center/cover no-repeat;font:inherit;font-size:12px;color:var(--sub);padding:0;position:relative}
 .shot.has{border:2px solid var(--good)}
@@ -278,7 +283,7 @@ function renderForm() {
       ${(c.counts || []).map((x) => numField('counts.' + x.name, x.name, x.unit)).join('')}</div>
     <div class="checks">${c.checks.map((k) => `<label class="chk"><input type="checkbox" data-check="${esc(k)}" ${(input.checks || {})[k] ? 'checked' : ''}>${esc(k)} OK</label>`).join('')}</div>
   </section>
-  ${(ctx.closeItems || []).length ? `<section class="card"><h2><span class="n">7</span>閉店チェック</h2><p class="hint">全部の項目で ⭕（できた）／△（途中）／✕（できていない）を押してください。⭕と△は写真を撮ります（📷を押すとカメラが開きます。携帯には保存されません。アルバムから選ぶときは🖼）。△と✕は、残っていること・理由を書きます。</p><div class="chkbar" id="cbar"></div><div id="closeList"></div></section>` : ''}
+  ${(ctx.closeItems || []).length ? `<section class="card"><h2><span class="n">7</span>閉店チェック</h2><p class="hint">全部の項目で ⭕（できた）／△（途中）／✕（できていない）を押してください。⭕と△は写真を撮ります。「📷 次を撮る」を押すと順番に撮れて、撮った項目は⭕になります（携帯には保存されません。アルバムから選ぶときは🖼）。△と✕は、残っていること・理由を書きます。</p><div class="chkbar" id="cbar"></div><div id="closeList"></div><div class="cnext" id="cnext" hidden><div class="t" id="cnt"></div><div class="h" id="cnh"></div><button type="button" class="nb" id="cnb">📷 次を撮る</button><button type="button" class="ns" id="cns">この項目は飛ばす</button></div></section>` : ''}
   ${(ctx.prepItems || []).length ? `<section class="card"><h2><span class="n">${(ctx.closeItems || []).length ? 8 : 7}</span>仕込みチェック</h2><p class="hint">全部の項目で ⭕／△／✕を押してください。△と✕は、残っていること・理由を書きます。</p><div class="chkbar" id="pbar"></div><div id="prepList"></div></section>` : ''}
   <section class="card"><h2>LINEに送る文章（見本）</h2><pre class="out" id="preview"></pre></section>
   <div id="errs"></div>
@@ -350,7 +355,29 @@ function renderChecks() {
     }).join('');
   }
   chkBars();
+  renderNext();
 }
+// 「次を撮る」：写真が足りない次の閉店チェック項目（「あれば」・✕・飛ばした項目は除く）
+let cSkip = {}, phAuto = false;
+function nextShot() {
+  return (ctx.closeItems || []).find((it) => it.p && !it.opt && chkState('close', it.n).s !== 'x' && (PH[it.n] || []).length < it.p && !cSkip[it.n]) || null;
+}
+function renderNext() {
+  const box = $('cnext'); if (!box) return;
+  const it = nextShot();
+  box.hidden = !it;
+  if (!it) return;
+  box.style.bottom = (($('bar') && !$('bar').hidden ? $('bar').offsetHeight : 0) + 8) + 'px';
+  $('cnt').textContent = `次：${ctx.closeItems.indexOf(it) + 1}. ${it.n}（${(PH[it.n] || []).length + 1}/${it.p}枚目）`;
+  $('cnh').textContent = it.h ? '撮るもの：' + it.h : '';
+}
+document.addEventListener('click', (e) => {
+  const id = e.target && e.target.id;
+  if (id !== 'cnb' && id !== 'cns') return;
+  const it = nextShot(); if (!it) return;
+  if (id === 'cns') { cSkip[it.n] = true; renderNext(); return; }
+  phFor = it; phAuto = true; $('phfile').value = ''; $('phfile').click();
+});
 function chkBars() {
   const CI = ctx.closeItems || [], PI = ctx.prepItems || [];
   if (CI.length) $('cbar').textContent = `押した項目 ${CI.filter((it) => chkState('close', it.n).s).length} / ${CI.length}　写真 ${CI.reduce((a, it) => a + (PH[it.n] || []).length, 0)}枚`;
@@ -382,6 +409,8 @@ const phPicked = async (e) => {
   const it = phFor; if (!it) return;
   const ps = PH[it.n] = PH[it.n] || [];
   const files = [...e.target.files].slice(0, Math.max(0, it.p - ps.length));
+  if (phAuto && files.length && !chkState('close', it.n).s) { chkState('close', it.n).s = 'o'; saveDraft(); } // 「次を撮る」で撮った項目は⭕にする
+  phAuto = false;
   for (const f of files) {
     try { const blob = await shrink(f); const p = { blob, url: URL.createObjectURL(blob), id: '', up: true, err: false }; ps.push(p); renderChecks(); phUpload(it, p); }
     catch (err) { alert('写真を読み込めませんでした。別の写真を選んでください。'); }

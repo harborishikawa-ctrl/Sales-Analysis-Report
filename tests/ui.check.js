@@ -122,10 +122,15 @@ window.google = { script: { run: (function () {
   ok((await p.locator('#closeList .ci.need').count()) === 3, '押していない項目が赤くなる');
   const img = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
   const ci = (i) => p.locator('#closeList .ci').nth(i);
-  await ci(0).locator('[data-s="o"]').click();
-  for (let k = 0; k < 3; k++) { const fc = p.waitForEvent('filechooser'); await ci(0).locator('.shot[data-add]').first().click(); await (await fc).setFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: img }); await p.waitForTimeout(150); }
+  // 「次を撮る」：1枚目はボタンから撮る → ⭕が付く
+  ok((await p.textContent('#cnt')) === '次：1. ガス栓（3か所）（1/3枚目）', '「次を撮る」に次の項目が出る');
+  { const fc = p.waitForEvent('filechooser'); await p.click('#cnb'); await (await fc).setFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: img }); await p.waitForTimeout(150); }
+  ok((await ci(0).locator('[data-s="o"]').getAttribute('aria-pressed')) === 'true', '「次を撮る」で撮った項目は⭕になる');
+  ok((await p.textContent('#cnt')) === '次：1. ガス栓（3か所）（2/3枚目）', '同じ項目の2枚目へ');
+  for (let k = 0; k < 2; k++) { const fc = p.waitForEvent('filechooser'); await ci(0).locator('.shot[data-add]').first().click(); await (await fc).setFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: img }); await p.waitForTimeout(150); }
   await ci(1).locator('[data-s="x"]').click();
   ok((await ci(1).locator('.shot').count()) === 0, '✕のときは写真を出さない');
+  ok(await p.isHidden('#cnext'), '残りが✕と「あれば」だけなら「次を撮る」は消える');
   await ci(1).locator('input[data-note]').fill('理由のテスト');
   await ci(2).locator('[data-s="o"]').click();
   const pi = (i) => p.locator('#prepList .ci').nth(i);
