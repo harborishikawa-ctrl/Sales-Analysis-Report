@@ -17,6 +17,7 @@
 const STORES = ['四郎吉', '駄目な隣人', '鰻川田'];
 const SHEET_SETTINGS = '設定';
 const SHEET_BUDGET = '予算';
+const SHEET_MONTH_LINKS = '月別リンク'; // 月ごとの営業分析表のリンク（週次ツールの「翌月の営業分析表を作る」で追加される）
 const REC_PREFIX = '記録_';
 const TAX_STORE = 1.1;     // 店内の税率
 const TAX_DELIVERY = 1.08; // デリバリー（軽減税率）
@@ -772,6 +773,7 @@ function apiContext(store, pin, key) {
   const cfgs = readConfigs(true);
   const c = checkPin(cfgs, store, pin);
   delete c.pin;
+  c.analysisUrl = pickAnalysisUrl(readMonthLinks(), store, key, c.analysisUrl); // その日の月の営業分析表
   const recs = recomputeCashChain(readRecords(store), initialOpening(store));
   const before = recs.filter((r) => r.date < key);
   const prev = before.length ? before[before.length - 1] : null;
@@ -806,6 +808,7 @@ function apiSubmit(store, pin, input, overwrite) {
     const cfg = checkPin(cfgs, store, pin);
     const key = String(input.date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) throw new Error('日付が正しくありません。');
+    cfg.analysisUrl = pickAnalysisUrl(readMonthLinks(), store, key, cfg.analysisUrl);
     const recs = recomputeCashChain(readRecords(store), initialOpening(store));
     const existing = recs.find((r) => r.date === key);
     if (existing && !overwrite) return { ok: false, needOverwrite: true };
@@ -959,6 +962,40 @@ function withSpreadsheet(url, fn) {
 function colIndex(letter) { let n = 0; for (const ch of letter) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
 
 
+/** 「2026/12」「2026年12月」や日付から 'yyyy-MM'。読めなければ '' */
+function ymOfCell(v) {
+  if (v instanceof Date) return dateKey(v).slice(0, 7);
+  const m = /(\d{4})\s*[\/\-年.]\s*(\d{1,2})/.exec(String(v || ''));
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return '';
+  return `${m[1]}-${m[2].padStart(2, '0')}`;
+}
+
+/** 「月別リンク」シートの行（A:月 B:店舗 C:営業分析表のリンク）。シートがなければ空 */
+function readMonthLinks() {
+  const sh = ss().getSheetByName(SHEET_MONTH_LINKS);
+  if (!sh) return [];
+  return parseMonthLinkRows(sh.getDataRange().getValues());
+}
+function parseMonthLinkRows(values) {
+  return (values || []).slice(1).map((r) => ({
+    ym: ymOfCell(r[0]), store: String(r[1] || '').replace(/\s/g, ''), url: String(r[2] || '').trim(),
+  })).filter((x) => x.ym && STORES.indexOf(x.store) >= 0 && x.url);
+}
+
+/** その日（'yyyy-MM-dd'）の月の営業分析表のリンク。「月別リンク」になければ「設定」のリンク */
+function pickAnalysisUrl(links, store, key, fallback) {
+  const hit = links.filter((x) => x.store === store && x.ym === String(key || '').slice(0, 7)).pop();
+  return hit ? hit.url : (fallback || '');
+}
+
+/** 予算を取り込む営業分析表：「月別リンク」の先月以降の分。「月別リンク」がない店舗は「設定」のリンク */
+function budgetSources(links, store, fallback, todayKey) {
+  const from = (() => { const [y, m] = todayKey.split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
+  const mine = links.filter((x) => x.store === store);
+  if (!mine.length) return fallback ? [fallback] : [];
+  return mine.filter((x) => x.ym >= from).map((x) => x.url);
+}
+
 /** 営業分析表から日別の売上予算・人件費予算を取り込み、「予算」シートを上書きする（その店舗・その月の分） */
 function importBudgets() {
   const cfgs = readConfigs(false);
@@ -966,21 +1003,25 @@ function importBudgets() {
   const v = b.getDataRange().getValues();
   let rows = v.slice(1).filter((r) => r[0] !== '');
   const done = [];
+  const links = readMonthLinks();
+  const todayKey = dateKey(new Date());
   STORES.forEach((st) => {
     const c = cfgs[st];
-    if (!c || !c.analysisUrl) return;
-    const got = withSpreadsheet(c.analysisUrl, (book) => {
-      const sh = book.getSheetByName('営業分析表');
-      if (!sh) throw new Error(`${st}：営業分析表シートがありません。`);
-      const vals = sh.getDataRange().getValues();
-      const bi = colIndex(c.budgetCol), li = c.laborBudgetCol ? colIndex(c.laborBudgetCol) : -1;
-      return vals.filter((r) => r[0] instanceof Date).map((r) => [r[0], st, r[bi], li >= 0 ? r[li] : '']);
+    if (!c) return;
+    budgetSources(links, st, c.analysisUrl, todayKey).forEach((url) => {
+      const got = withSpreadsheet(url, (book) => {
+        const sh = book.getSheetByName('営業分析表');
+        if (!sh) throw new Error(`${st}：営業分析表シートがありません。`);
+        const vals = sh.getDataRange().getValues();
+        const bi = colIndex(c.budgetCol), li = c.laborBudgetCol ? colIndex(c.laborBudgetCol) : -1;
+        return vals.filter((r) => r[0] instanceof Date).map((r) => [r[0], st, r[bi], li >= 0 ? r[li] : '']);
+      });
+      if (!got.length) return;
+      const ym = dateKey(got[0][0]).slice(0, 7);
+      rows = rows.filter((r) => !(String(r[1]) === st && (r[0] instanceof Date ? dateKey(r[0]) : String(r[0])).slice(0, 7) === ym));
+      rows = rows.concat(got);
+      done.push(`${st}（${ym}・${got.length}日分）`);
     });
-    if (!got.length) return;
-    const ym = dateKey(got[0][0]).slice(0, 7);
-    rows = rows.filter((r) => !(String(r[1]) === st && (r[0] instanceof Date ? dateKey(r[0]) : String(r[0])).slice(0, 7) === ym));
-    rows = rows.concat(got);
-    done.push(`${st}（${ym}・${got.length}日分）`);
   });
   if (b.getLastRow() > 1) b.getRange(2, 1, b.getLastRow() - 1, 4).clearContent();
   if (rows.length) b.getRange(2, 1, rows.length, 4).setValues(rows);
@@ -1879,5 +1920,5 @@ function setupKaiten() {
 
 // Node.js でのテスト用（Apps Script では使われない）
 if (typeof module !== 'undefined') {
-  module.exports = { updateCode_, posErrors, posLine, posConfig, KAITEN, ktTable, heitenCheck, apiPrepSubmit, prepCheck, kaitenPage_, PREP_SID, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
+  module.exports = { pickAnalysisUrl, parseMonthLinkRows, budgetSources, ymOfCell, updateCode_, posErrors, posLine, posConfig, KAITEN, ktTable, heitenCheck, apiPrepSubmit, prepCheck, kaitenPage_, PREP_SID, buildChecks, prepItems, storeCode, heitenRecord_, ktDay, calcShares, formatShares, ktTeijiHours, handleLine, doPost, parseKaiten, kaitenReplyText, apiKaitenSubmit, apiKaitenPhoto, kaitenCheck, kaitenItems, ktReports, ktOrder, ktGoal, ktToday, computeReport, computeTeiji, parseShares, parseClock, toNum, placeAmounts, DENOMS, recomputeCashChain, monthCumBefore, missingDays, convertOldCashSheet, buildMonthlyRows, mergeRecordIntoInput, STORES, REC_COLS };
 }
