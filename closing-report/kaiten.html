@@ -29,6 +29,7 @@
   .hint{display:none;padding:0 16px 8px 56px;font-size:12px;color:#57606a}
   li.open .hint{display:block}
   .shots{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px 56px}
+  .shot.alb{width:44px;font-size:20px;border-style:solid}
   .shot{width:64px;height:64px;border-radius:8px;border:2px dashed #b8c0c8;background:#f6f8fa center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:12px;color:#57606a;cursor:pointer;position:relative;padding:0;font-weight:400}
   .shot.has{border:2px solid #06c755}
   .shot.up::after{content:"送信中";position:absolute;bottom:0;left:0;right:0;font-size:10px;background:rgba(0,0,0,.55);color:#fff;border-radius:0 0 6px 6px}
@@ -95,7 +96,7 @@
     <div class="s"><span id="shop"></span>｜<span id="d"></span><span id="dlw">｜締切 <span id="dl"></span></span></div>
   </header>
   <div class="bar"><span>チェック <b id="cnt">0</b> / <span id="tot"></span></span><span id="pgw">写真 <b id="pg">0</b> / <b id="pc"></b> 枚</span></div>
-  <div class="note" id="note"><span id="kn">□をタップでチェック。項目名をタップすると撮るものが出ます。<br><b>写真は、各項目の「📷」を押して撮ってください（アルバムから選んでもOK）。</b>同じ写真をLINEにも送ります。</span><span id="pn" style="display:none">全部の項目で ⭕／△／✕ を押してください。<b>△と✕は、残りの量・理由を書きます。</b>写真はいりません。</span><span id="sw"></span></div>
+  <div class="note" id="note"><span id="kn">□をタップでチェック。項目名をタップすると撮るものが出ます。<br><b>写真は、各項目の「📷」を押すとカメラが開きます。撮った写真はそのまま使えて、携帯には保存されません。</b>アルバムから選ぶときは「🖼」。同じ写真をLINEにも送ります。</span><span id="pn" style="display:none">全部の項目で ⭕／△／✕ を押してください。<b>△と✕は、残りの量・理由を書きます。</b>写真はいりません。</span><span id="sw"></span></div>
   <ul id="list"></ul>
   <div class="result" id="res"></div>
   <div class="ph" id="ph"></div>
@@ -109,7 +110,8 @@
   <button class="sub" id="copy">うまく開かないとき：報告文をコピー</button>
   <a id="lk" href="#" target="_top" style="display:none">line</a>
 </div></div>
-<input type="file" id="file" accept="image/*" multiple style="display:none">
+<input type="file" id="file" accept="image/*" capture="environment" style="display:none">
+<input type="file" id="fileA" accept="image/*" multiple style="display:none">
 <script>
 const D = <?!= payload ?>;
 const buildChecks = <?!= checksSrc ?>;
@@ -197,6 +199,7 @@ function render(){
     if(it.p){
       x.ph.forEach((p,k)=>{shots+=`<button type="button" class="shot has${p.up?" up":""}${p.err?" err":""}" data-k="${k}" style="background-image:url(${p.url})" aria-label="写真${k+1}"></button>`;});
       for(let k=n;k<it.p;k++) shots+=`<button type="button" class="shot" data-add="1">📷 ${k+1}</button>`;
+      if(n<it.p) shots+=`<button type="button" class="shot alb" data-alb="1" aria-label="アルバムから選ぶ">🖼</button>`;
     }
     li.innerHTML=`<div class="row"><div class="cb">${x.on?"✓":""}</div>
       <div class="name"><span class="no">${i+1}</span>${esc(it.n)}</div>
@@ -209,6 +212,7 @@ function render(){
     li.querySelector(".name").onclick=()=>li.classList.toggle("open");
     li.querySelector("input").oninput=e=>{x.r=e.target.value.replace(/\n/g," "); upd();};
     li.querySelectorAll(".shot[data-add]").forEach(b=>b.onclick=()=>{if(lockIfSent())return; pick(i);});
+    li.querySelectorAll(".shot[data-alb]").forEach(b=>b.onclick=()=>{if(lockIfSent())return; pick(i,true);});
     li.querySelectorAll(".shot[data-k]").forEach(b=>b.onclick=()=>{
       if(lockIfSent())return;
       const k=+b.dataset.k, p=x.ph[k];
@@ -246,8 +250,9 @@ function msg(t, ok){ $("msg").style.color = ok ? "#1a7f37" : "#cf222e"; $("msg")
 
 // ── 写真：小さくしてから、1枚ずつ順番にサーバーへ送る
 let pickFor = -1;
-function pick(i){ pickFor=i; $("file").value=""; $("file").click(); }
-$("file").onchange=async e=>{
+// 📷＝カメラがすぐ開く（携帯に保存されない）、🖼＝アルバムから選ぶ
+function pick(i, album){ pickFor=i; const f=$(album?"fileA":"file"); f.value=""; f.click(); }
+$("file").onchange=$("fileA").onchange=async e=>{
   const i=pickFor, it=ITEMS[i], x=st[i]; if(i<0) return;
   const files=[...e.target.files].slice(0, Math.max(0, it.p - x.ph.length));
   for(const f of files){
