@@ -40,6 +40,8 @@ class Sheet {
           const [y, x] = cell(i, j); sh.ensure(y, x);
           if (typeof v === 'string' && v.startsWith('=')) { sh.f[y][x] = v; sh.v[y][x] = '(式)'; }
           else if (typeof v === 'string' && v.startsWith("'")) { sh.f[y][x] = ''; sh.v[y][x] = v.slice(1); }
+          // A列（日付の書式）にシリアル値を入れると、読むときは日付になる（本物のスプレッドシートと同じ）
+          else if (x === 0 && typeof v === 'number' && v > 40000) { sh.f[y][x] = ''; const u = new FakeDate(Date.UTC(1899, 11, 30) + v * 86400000); sh.v[y][x] = new FakeDate(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate()); }
           else { sh.f[y][x] = ''; sh.v[y][x] = v; }
         }); });
         return rg;
@@ -154,7 +156,8 @@ eq([janRow[0], janRow[1], janRow[3]], ['2027/01', '四郎吉', ''], '月別リ�
 const jan = books[/\/d\/([A-Za-z0-9_-]+)/.exec(janRow[2])[1]];
 ok(jan && jan.name === '（四郎吉）営業分析表2027年1月', '1月のファイル名');
 const a = jan.getSheetByName('営業分析表');
-ok(a.v[4][0].getMonth() === 0 && a.v[4][0].getDate() === 1, '1日は1/1');
+ok(a.v[4][0].getFullYear() === 2027 && a.v[4][0].getMonth() === 0 && a.v[4][0].getDate() === 1, '1日は1/1');
+ok(a.v[34][0].getDate() === 31, '31行目は1/31');
 eq(a.v[4][1], '金', '1/1は金曜');
 eq(a.v[4][colIndex('F')], 150000, '金曜の予算');
 eq([a.v[4][colIndex('J')], a.v[4][colIndex('O')], a.v[4][colIndex('V')], a.v[4][colIndex('AE')]], ['', '', '', ''], '入力欄を空にした');

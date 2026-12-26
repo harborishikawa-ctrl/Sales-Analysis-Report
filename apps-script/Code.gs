@@ -564,6 +564,8 @@ function nextMonthFileName(name, ym) {
 }
 
 const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
+/** 日付をシリアル値（1899/12/30からの日数）にする。Date で書き込むと、スプレッドシートの時間帯がずれていると前の日になるため */
+function dateSerial(y, m, d) { return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); }
 function daysInMonth(y, m) { return new Date(y, m, 0).getDate(); }
 
 /** 先月の売上予算を曜日ごとに見て、いちばん多い金額をその曜日の予算にする */
@@ -630,7 +632,7 @@ function buildAnalysisInit(values, formulas, layout, ym) {
   const clear = new Set((layout.clearCols || []).map(colIndex));
   const lastCol = Math.max.apply(null, values.slice(start, start + 31).map((r) => r.length)) - 1;
   const data = buildDayBlock(values, formulas, start, 0, lastCol, ym, (day, c, date) => {
-    if (c === dateCol) return date || '';
+    if (c === dateCol) return date ? dateSerial(y, m, day) : '';
     if (c === dateCol + 1) return date ? WEEKDAYS_JA[date.getDay()] : '';
     if (c === dateCol + 2) {
       if (!date) return '';
@@ -652,8 +654,9 @@ function buildPurchaseInit(values, formulas, ym) {
   const start = findDayBlockStart(values);
   if (start < 0) return null;
   const lastCol = Math.max.apply(null, values.slice(start, start + 31).map((r) => (r || []).length)) - 1;
+  const [y, m] = ym.split('-').map(Number);
   const data = buildDayBlock(values, formulas, start, 0, Math.max(lastCol, 1), ym, (day, c, date) => {
-    if (c === 0) return date || '';
+    if (c === 0) return date ? dateSerial(y, m, day) : '';
     if (c === 1) return date ? WEEKDAYS_JA[date.getDay()] : '';
     return '';
   });
@@ -1441,6 +1444,6 @@ if (typeof module !== 'undefined') {
     colIndex, parseA1, parseAnalysis, parsePurchaseSheet, parseInventory, normalizeFormula,
     checkFormulaColumns, findErrorCells, checkDays, checkMonthStartCash, aggregate, monthFigures, prevMonthFigures,
     validatePeriod, findLayout, mealSales, pickWeek, fmtValue, STORE_LAYOUTS, HQ_ITEMS_ALL_WEEKS, HQ_ITEMS_WEEK1,
-    ymOf, shiftYm, parseMonthLinks, pickMonthLinks, autoTargetYm, nextMonthFileName, budgetByWeekday, buildAnalysisInit, buildPurchaseInit, buildInventoryClear, replaceMonthStartCash, findDayBlockStart, salesFromParts,
+    dateSerial, ymOf, shiftYm, parseMonthLinks, pickMonthLinks, autoTargetYm, nextMonthFileName, budgetByWeekday, buildAnalysisInit, buildPurchaseInit, buildInventoryClear, replaceMonthStartCash, findDayBlockStart, salesFromParts,
   };
 }

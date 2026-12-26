@@ -22,6 +22,7 @@ eq(G.ymOf('2027年1月'), '2027-01', '2027年1月');
 eq(G.ymOf(new Date(2027, 0, 1)), '2027-01', '日付');
 eq(G.ymOf('（四郎吉）営業分析表2026年12月'), '2026-12', 'ファイル名');
 eq(G.ymOf('なし'), '', '読めない');
+eq(G.dateSerial(2026, 12, 1), 46357, 'シリアル値（12月の営業分析表の12/1と同じ）');
 eq(G.shiftYm('2027-01', -1), '2026-12', '前の月（年またぎ）');
 eq(G.shiftYm('2026-12', 1), '2027-01', '次の月（年またぎ）');
 eq(G.autoTargetYm('2027-01-04'), '2027-01', '1/4（月）は1月');
@@ -76,7 +77,7 @@ for (const name of ['四郎吉', '駄目な隣人', '鰻川田']) {
   eq(init.startRow, 4, `${name}：1日は5行目`);
   eq(init.data.length, 31, `${name}：31行`);
   const row1 = init.data[0], row31 = init.data[30];
-  ok(row1[0] instanceof Date && row1[0].getFullYear() === 2027 && row1[0].getMonth() === 0 && row1[0].getDate() === 1, `${name}：1行目は2027/1/1`);
+  eq(row1[0], 46388, `${name}：1行目は2027/1/1（シリアル値。時間帯がずれても前の日にならない）`);
   eq(row1[1], '金', `${name}：1/1は金曜`);
   eq(row1[2], '木', `${name}：前年の1/1（2026）は木曜`);
   eq(row1[G.colIndex('F')], 150000, `${name}：金曜の予算は先月の金曜と同じ`);
@@ -86,12 +87,12 @@ for (const name of ['四郎吉', '駄目な隣人', '鰻川田']) {
   eq(row1[G.colIndex('G')], '=F5', `${name}：数式はそのまま`);
   eq(init.data[5][G.colIndex('G')], '=F10+G9', `${name}：数式はそのまま（6日）`);
   if (!L.clearCols.includes('AE')) eq(row1[G.colIndex('AE')], 18700, `${name}：固定の数字（賃料）は残す`);
-  ok(row31[0] instanceof Date && row31[0].getDate() === 31, `${name}：31日`);
+  eq(row31[0], 46418, `${name}：31日`);
   ok(init.notes[0].includes('金150,000'), `${name}：予算の説明`);
 
   // 2月（28日まで）：29〜31日の行は日付・曜日・予算・入力を空にする
   const feb = G.buildAnalysisInit(values, formulas, L, '2027-02');
-  eq(feb.data[27][0].getDate(), 28, `${name}：2/28`);
+  eq(feb.data[27][0], G.dateSerial(2027, 2, 28), `${name}：2/28`);
   eq([feb.data[28][0], feb.data[28][1], feb.data[28][2], feb.data[28][G.colIndex('F')]], ['', '', '', ''], `${name}：2月の29日の行は空`);
 }
 
@@ -105,9 +106,10 @@ for (const name of ['四郎吉', '駄目な隣人', '鰻川田']) {
 {
   const { L, values, formulas } = analysisSheet('鰻川田');
   const feb = G.buildAnalysisInit(values, formulas, L, '2027-02');
-  feb.data.forEach((row, i) => { values[4 + i] = row.map((v) => (typeof v === 'string' && v.startsWith('=') ? '' : v)); });
+  // スプレッドシートから読むと、日付の書式のセルは Date になる
+  feb.data.forEach((row, i) => { values[4 + i] = row.map((v, c) => (c === 0 && typeof v === 'number' ? new Date(2027, 1, i + 1) : typeof v === 'string' && v.startsWith('=') ? '' : v)); });
   const mar = G.buildAnalysisInit(values, formulas, L, '2027-03');
-  eq(mar.data[30][0].getDate(), 31, '2月のファイルから作った3月に31日がある');
+  eq(mar.data[30][0], G.dateSerial(2027, 3, 31), '2月のファイルから作った3月に31日がある');
   eq(mar.data[30][G.colIndex('F')], 100000, '3/31（水）は水曜の予算');
 }
 
@@ -125,7 +127,7 @@ for (const name of ['四郎吉', '駄目な隣人', '鰻川田']) {
   values[37][0] = '前月棚'; values[37][2] = 99;
   const b = G.buildPurchaseInit(values, formulas, '2027-01');
   eq(b.startRow, 6, '仕入：7行目から');
-  eq(b.data[0][0].getDate(), 1, '仕入：1/1');
+  eq(b.data[0][0], 46388, '仕入：1/1');
   eq(b.data[0][1], '金', '仕入：曜日');
   eq([b.data[0][2], b.data[0][3]], ['', ''], '仕入：金額・メモを空にする');
   eq(b.data[0][9], '=SUM(C7:H7)', '仕入：数式はそのまま');
