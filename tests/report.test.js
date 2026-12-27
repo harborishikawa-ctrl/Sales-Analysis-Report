@@ -123,6 +123,14 @@ has(th.lineText, '着地見込みは19時の報告から出します', '次の�
 const th2 = G.computeTeiji(cfgH, { date: '2026-12-13', time: 19, holiday: true, sales: 150000, labor: 40000, cust: 110, rep: 80, newc: 10 },
   { budget: 200000, laborBudget: 60000 });
 has(th2.lineText, '着地見込み：', '19時からは着地見込みを出す');
+
+// ── 割合が100%を超える時間でも、着地見込みは今の売上より少なくしない（12/27 川田21時 201,806円 → 201,600円になっていた）
+const cfgK = Object.assign({}, kawata, { teijiBasis: '税抜', teijiCounts: [], resvHours: [], forecastFrom: 21, wage: 1328,
+  shareWeekday: G.parseShares('21:100.0'), shareHoliday: G.parseShares('21:100.1') });
+const tk = G.computeTeiji(cfgK, { date: '2026-12-27', time: 21, holiday: true, sales: 201806, labor: 32200, cust: 44, rep: 1, newc: 43 },
+  { budget: 200000, laborBudget: 50000 });
+eq(tk.forecast, 201806, '着地見込みは今の売上より少なくならない');
+eq(tk.gap, 1806, '予算との差も今の売上で出す');
 has(th2.lineText, '予算まであと：63,636円（今の客単価で約52人）', '着地見込みを出す時間も、予算まであと何円・何人を毎回出す');
 hasNot(th2.lineText, '売上で合わせるなら', '見込みベースの「売上で合わせるなら」は出さない');
 const th3 = G.computeTeiji(cfgH, { date: '2026-12-13', time: 15, holiday: true, sales: 231000, labor: 20000, cust: 150, rep: 100, newc: 10 },

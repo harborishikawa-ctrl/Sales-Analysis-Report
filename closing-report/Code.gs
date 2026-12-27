@@ -304,6 +304,8 @@ function computeTeiji(cfg, input, ctx) {
     method = `今の売上÷${(share * 100).toFixed(1)}%（${holiday ? '土日祝' : '平日'}の${time}時）`;
   }
   if (forecast != null) forecast = Math.round(forecast / 100) * 100;
+  // 割合が100%を超える時間（その日の最終が少し減る日がある）や丸めで、今の売上より少なくならないようにする
+  if (forecast != null && forecast < net) forecast = Math.round(net);
   // 見込みが日によって大きくぶれる時間は、金額を出さない（「予算まであと◯円」だけ出す）
   const hideFc = !!(time != null && cfg.forecastFrom && time < cfg.forecastFrom);
   if (hideFc) { forecast = null; method = ''; }
