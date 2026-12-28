@@ -1349,6 +1349,7 @@ function runWrite() {
           target.setValue(it.value);
           written++;
         });
+        SpreadsheetApp.flush(); // 最後の欄（I19）まで確実に保存する
         props.deleteProperty(planPropKey(p.store));
         done.push(`・${p.store}：${written}か所を書き込みました${skipped.length ? `（書き込まなかった欄：${skipped.join('、')}）` : ''}`);
       } catch (e) {
